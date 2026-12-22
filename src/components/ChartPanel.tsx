@@ -1,203 +1,127 @@
-import React, { useMemo } from 'react';
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  ScatterChart,
-  Scatter,
-  ZAxis
-} from 'recharts';
-import { X, TrendingUp } from 'lucide-react';
-import { cn } from '../lib/utils';
-import { useTheme } from '../contexts/ThemeContext';
+import { useEffect, useMemo, useState } from 'react';
+import { CartesianGrid, LineChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { X } from 'lucide-react';
+import type { MqttMessage } from '../hooks/useMqtt';
+import { formatTime, parsePayload, readField, type Field } from '../lib/messages';
 
 interface ChartPanelProps {
-  data: any[];
-  path: string;
+  messages: MqttMessage[];
+  charts: Field[];
+  toggleChart: (field: Field) => void;
   onClose: () => void;
-  compact?: boolean;
-  now: number;
 }
 
-export function ChartPanel({ data, path, onClose, compact = false, now }: ChartPanelProps) {
-  const { theme } = useTheme();
+interface Sample {
+  timestamp: number;
+  value: string | number | boolean;
+}
 
-  // Determine if data is mostly numeric or categorical
-  const isNumeric = useMemo(() => {
-    const numericCount = data.filter(d => typeof d.value === 'number' && !isNaN(d.value)).length;
-    return numericCount > data.length * 0.5; // If more than 50% is numeric
+function Series({ data, now }: { data: Sample[]; now: number }) {
+  const { categories, points } = useMemo(() => {
+    const numeric = data.every(sample => typeof sample.value === 'number');
+    const categories = numeric ? [] : Array.from(new Set(data.map(sample => String(sample.value)))).sort();
+    const indexes = new Map(categories.map((name, index) => [name, index]));
+    const points = numeric ? data : data.map(sample => ({ ...sample, value: indexes.get(String(sample.value))! }));
+    return { categories, points };
   }, [data]);
 
-  const chartData = useMemo(() => {
-    return data.map(d => ({
-      ...d,
-      value: isNumeric ? (typeof d.value === 'number' ? d.value : parseFloat(d.value)) : String(d.value)
-    })).filter(d => {
-      // Filter out null, undefined, and NaN values
-      if (d.value === null || d.value === undefined) return false;
-      if (isNumeric && isNaN(d.value)) return false;
-      if (!isNumeric && String(d.value) === 'null') return false;
-      return true;
-    });
-  }, [data, isNumeric]);
+  if (!data.length) {
+    return <div className="flex h-full items-center justify-center text-xs text-(--text-secondary)">No values in recent messages</div>;
+  }
 
-  const categories = useMemo(() => {
-    if (isNumeric) return [];
-    // Get unique values and filter out empty/null
-    const uniqueValues = Array.from(new Set(chartData.map(d => String(d.value)))).filter(v => v !== 'null' && v !== 'undefined');
-    return uniqueValues.sort();
-  }, [chartData, isNumeric]);
+  const start = data[0].timestamp;
+  const end = Math.max(start + 1, now, data[data.length - 1].timestamp);
+  const categorical = categories.length > 0;
+  return (
+    <ResponsiveContainer width="100%" height={144} minWidth={0}>
+      <LineChart data={points} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-primary)" vertical={false} />
+        <XAxis
+          dataKey="timestamp"
+          type="number"
+          domain={[start, end]}
+          stroke="var(--text-secondary)"
+          fontSize={10}
+          minTickGap={22}
+          tickFormatter={timestamp => formatTime(timestamp).slice(11, end - start < 5000 ? 23 : 19)}
+        />
+        <YAxis
+          stroke="var(--text-secondary)"
+          fontSize={10}
+          width={categorical ? 70 : 54}
+          domain={categorical ? [-0.5, categories.length - 0.5] : ['auto', 'auto']}
+          ticks={categorical ? categories.map((_, i) => i) : undefined}
+          tickFormatter={value => {
+            if (!categorical) return value.toLocaleString();
+            const label = categories[value] ?? '';
+            return label.length > 10 ? label.slice(0, 9) + '…' : label;
+          }}
+        />
+        <Tooltip
+          isAnimationActive={false}
+          contentStyle={{ background: 'var(--bg-primary)', borderColor: 'var(--border-primary)', borderRadius: 6, fontSize: 12 }}
+          labelFormatter={timestamp => formatTime(Number(timestamp))}
+          formatter={value => [categorical ? categories[Number(value)] : value, 'Value']}
+        />
+        <Line
+          type={categorical ? 'stepAfter' : 'linear'}
+          dataKey="value"
+          stroke="var(--accent)"
+          strokeWidth={1.75}
+          dot={data.length < 100 ? { r: 2, fill: 'var(--bg-primary)' } : false}
+          activeDot={{ r: 4 }}
+          isAnimationActive={false}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
 
-  // For string values, create a map to numeric indices for proper Y-axis positioning
-  const categoryIndexMap = useMemo(() => {
-    if (isNumeric) return {};
-    const map: Record<string, number> = {};
-    categories.forEach((cat, idx) => {
-      map[cat] = idx;
-    });
-    return map;
-  }, [categories, isNumeric]);
+export function ChartPanel({ messages, charts, toggleChart, onClose }: ChartPanelProps) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-  // Convert chartData for scatter plot with numeric Y values
-  const scatterData = useMemo(() => {
-    if (isNumeric) return chartData;
-    return chartData.map(d => ({
-      ...d,
-      yIndex: categoryIndexMap[String(d.value)] ?? 0,
-      displayValue: String(d.value)
-    }));
-  }, [chartData, isNumeric, categoryIndexMap]);
-
-  const xDomain = useMemo(() => {
-    if (chartData.length === 0) return [now, now];
-    const min = chartData[0].timestamp;
-    // Use current time as max to keep the chart moving and show duration
-    const max = Math.max(now, chartData[chartData.length - 1].timestamp);
-    return [min, max];
-  }, [chartData, now]);
-
-  // Y-axis domain for scatter plot (numeric indices)
-  const yDomain = useMemo(() => {
-    if (isNumeric) return ['auto', 'auto'];
-    if (categories.length === 0) return [0, 1];
-    return [0, categories.length - 1];
-  }, [isNumeric, categories.length]);
+  const series = useMemo(() => {
+    const samples = charts.map((): Sample[] => []);
+    // Newest first in the message buffer. Reverse once to keep equal timestamps in arrival order.
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const { timestamp, payload } = messages[i];
+      const { value } = parsePayload(payload);
+      charts.forEach((field, index) => {
+        const sample = readField(value, field.keys);
+        if (typeof sample === 'string' || typeof sample === 'boolean' || typeof sample === 'number') {
+          samples[index].push({ timestamp, value: sample });
+        }
+      });
+    }
+    return samples;
+  }, [messages, charts]);
 
   return (
-    <div className={cn(
-      "flex flex-col shrink-0 border",
-      compact ? "h-56" : "h-64 border-t",
-      theme.mode === 'light' ? "bg-slate-100 border-slate-300" : "bg-slate-900/50 border-slate-700/50"
-    )}>
-      <div className={cn("flex items-center justify-between px-4 py-2 border-b", theme.mode === 'light' ? "border-slate-300 bg-slate-200/50" : "border-slate-700/50 bg-slate-800/50")}>
-        <div className="flex items-center gap-2 text-sm font-medium text-slate-300 overflow-hidden">
-          <TrendingUp className="w-4 h-4 text-cyan-400 shrink-0" />
-          <span className="truncate">Monitoring: <span className="text-cyan-300 font-mono">{path}</span></span>
-          {!compact && <span className="text-xs text-slate-500 ml-2 shrink-0">({chartData.length} data points)</span>}
+    <section className="custom-scrollbar h-full overflow-y-auto">
+      {charts.length > 1 && (
+        <div className="flex items-center justify-between border-b px-3 py-2 text-xs font-medium">
+          Monitoring {charts.length} fields
+          <button type="button" className="text-(--accent)" onClick={onClose}>Close all</button>
         </div>
-        <button
-          onClick={onClose}
-          className="p-1 text-slate-500 hover:text-slate-300 hover:bg-slate-700 rounded transition-colors shrink-0"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-      <div className="flex-1 p-2 min-h-0">
-        {chartData.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-slate-500 text-sm">
-            No valid data points found for this field.
+      )}
+      {charts.map((field, index) => (
+        <div key={field.path} className="border-b last:border-b-0">
+          <div className="flex items-center gap-2 px-3 py-1">
+            <h3 className="min-w-0 flex-1 truncate font-mono text-xs text-(--accent)" title={field.path}>{field.path}</h3>
+            <span className="nx-count">{series[index].length}</span>
+            <button type="button" className="nx-icon" title={`Stop monitoring ${field.path}`} onClick={() => toggleChart(field)}>
+              <X size={15} />
+            </button>
           </div>
-        ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            {isNumeric ? (
-              <LineChart data={chartData} margin={{ top: 5, right: 10, bottom: 5, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                <XAxis 
-                  dataKey="timestamp" 
-                  type="number"
-                  domain={xDomain}
-                  stroke="#64748b" 
-                  fontSize={10} 
-                  tickMargin={10}
-                  minTickGap={compact ? 50 : 30}
-                  tickFormatter={(ts) => new Date(ts).toLocaleTimeString()}
-                />
-                <YAxis 
-                  stroke="#64748b" 
-                  fontSize={10} 
-                  tickFormatter={(val) => typeof val === 'number' ? val.toLocaleString() : val}
-                  domain={['auto', 'auto']}
-                  width={40}
-                />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.375rem', fontSize: '12px' }}
-                  itemStyle={{ color: '#22d3ee' }}
-                  labelStyle={{ color: '#94a3b8', marginBottom: '4px' }}
-                />
-                <Line 
-                  type="monotone" 
-                  dataKey="value" 
-                  stroke="#22d3ee" 
-                  strokeWidth={2}
-                  dot={{ r: 2, fill: '#0f172a', strokeWidth: 1 }}
-                  activeDot={{ r: 4, fill: '#22d3ee', stroke: '#0f172a' }}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            ) : (
-              <ScatterChart margin={{ top: 5, right: 10, bottom: 5, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                <XAxis 
-                  dataKey="timestamp" 
-                  type="number"
-                  domain={xDomain}
-                  stroke="#64748b" 
-                  fontSize={10} 
-                  tickMargin={10}
-                  minTickGap={compact ? 50 : 30}
-                  tickFormatter={(ts) => new Date(ts).toLocaleTimeString()}
-                />
-                <YAxis 
-                  dataKey="yIndex" 
-                  type="number"
-                  domain={yDomain}
-                  stroke="#64748b" 
-                  fontSize={10}
-                  width={80}
-                  tickFormatter={(idx) => {
-                    const cat = categories[Math.round(idx)];
-                    return cat && cat.length > 10 ? cat.substring(0, 8) + '...' : cat;
-                  }}
-                />
-                <ZAxis range={[50, 50]} />
-                <Tooltip 
-                  cursor={{ strokeDasharray: '3 3' }}
-                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.375rem', fontSize: '12px' }}
-                  itemStyle={{ color: '#22d3ee' }}
-                  labelStyle={{ color: '#94a3b8', marginBottom: '4px' }}
-                  formatter={(val: any, name: string) => {
-                    if (name === 'yIndex') {
-                      return [categories[val], 'Value'];
-                    }
-                    return [val, name];
-                  }}
-                />
-                <Scatter 
-                  data={scatterData} 
-                  fill="#22d3ee" 
-                  isAnimationActive={false}
-                  line={{ stroke: '#22d3ee', strokeWidth: 1 }}
-                  shape="circle"
-                />
-              </ScatterChart>
-            )}
-          </ResponsiveContainer>
-        )}
-      </div>
-    </div>
+          <div className="h-36 min-w-0">
+            <Series data={series[index]} now={now} />
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }

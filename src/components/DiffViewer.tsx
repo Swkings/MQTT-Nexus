@@ -1,398 +1,282 @@
-import React, { useMemo } from 'react';
-import { diffJson, diffLines, Change } from 'diff';
-import { cn } from '../lib/utils';
-import { Copy, FileJson, KeyRound, LineChart as LineChartIcon } from 'lucide-react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { ChartNoAxesCombined, Check, Ellipsis, FileJson, Filter, KeyRound, X } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import {
+  comparePayloads, formatPayload, parsePayload,
+  type Field, type Payload, type PayloadLine,
+} from '../lib/messages';
+import { cn } from '../lib/utils';
+import { CopyButton } from './CopyButton';
+import { SearchField } from './SearchField';
 
-interface DiffViewerProps {
-  oldValue: string;
-  newValue: string;
-  className?: string;
-  viewMode?: 'inline' | 'latest' | 'split';
-  onChartClick?: (path: string) => void;
-  activeChartPaths?: string[];
-  noScroll?: boolean;
+type ViewMode = 'latest' | 'inline' | 'split' | 'raw';
+
+interface Monitoring {
+  charts?: Field[];
+  toggleChart?: (field: Field) => void;
 }
 
-export function syntaxHighlight(json: string, isLightTheme: boolean = false) {
-  if (!json) return '';
-  let escaped = json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return escaped.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
-    let cls = isLightTheme ? 'text-blue-600' : 'text-blue-400'; // number
-    if (/^"/.test(match)) {
-      if (/:$/.test(match)) {
-        cls = isLightTheme ? 'text-emerald-600' : 'text-emerald-400'; // key
-      } else {
-        cls = isLightTheme ? 'text-amber-600' : 'text-amber-300'; // string
-      }
-    } else if (/true|false/.test(match)) {
-      cls = isLightTheme ? 'text-purple-600' : 'text-purple-400'; // boolean
-    } else if (/null/.test(match)) {
-      cls = isLightTheme ? 'text-slate-600' : 'text-slate-500'; // null
-    }
-    return '<span class="' + cls + '">' + match + '</span>';
+interface DiffViewerProps extends Monitoring {
+  payload: Payload;
+  previousPayload?: string;
+  compact?: boolean;
+}
+
+function highlight(text: string, light: boolean) {
+  // Let React escape untrusted message content, including strings containing markup.
+  const tokens = text.split(/("(?:\\.|[^"\\])*"(?::)?|true|false|null|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/gi);
+  return tokens.map((token, i) => {
+    if (i % 2 === 0) return token;
+    let color = light ? 'text-blue-700' : 'text-blue-300';
+    if (token.endsWith(':')) color = light ? 'text-teal-700' : 'text-teal-300';
+    else if (token.startsWith('"')) color = light ? 'text-amber-800' : 'text-amber-200';
+    else if (/^(true|false|null)$/.test(token)) color = light ? 'text-violet-700' : 'text-violet-300';
+    return <span key={i} className={color}>{token}</span>;
   });
 }
 
-export function getLinePaths(jsonString: string): string[] {
-  const lines = jsonString.split('\n');
-  const paths: string[] = new Array(lines.length).fill('');
-  const stack: { key: string, depth: number }[] = [];
-  
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const indentMatch = line.match(/^(\s*)/);
-    const indent = indentMatch ? indentMatch[1].length : 0;
-    const depth = Math.floor(indent / 2);
-    
-    const keyMatch = line.match(/^\s*"([^"]+)"\s*:/);
-    if (keyMatch) {
-      const key = keyMatch[1];
-      while (stack.length > 0 && stack[stack.length - 1].depth >= depth) {
-        stack.pop();
-      }
-      stack.push({ key, depth });
-      paths[i] = stack.map(s => s.key).join('.');
-    }
-  }
-  return paths;
-}
-
-export function DiffViewer({ oldValue, newValue, className, viewMode = 'inline', onChartClick, activeChartPaths = [], noScroll = false }: DiffViewerProps) {
-  const { theme } = useTheme();
-  const copyField = (path: string, mode: 'pair' | 'key' | 'value', source: string) => {
-    let payload: any;
-    try {
-      payload = JSON.parse(source);
-    } catch {
-      return;
-    }
-
-    const value = path.split('.').reduce((current, part) => current?.[part], payload);
-    const key = path.split('.').pop() || path;
-    const text = mode === 'key'
-      ? key
-      : mode === 'value'
-        ? typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? String(value)
-        : JSON.stringify({ [key]: value }, null, 2);
-    void navigator.clipboard.writeText(text);
-  };
-  const renderFieldActions = (path: string, source: string) => path ? (
-    <span className="mr-2 inline-flex shrink-0 items-center gap-1">
-      {onChartClick && (
-        <button
-          type="button"
-          onClick={() => onChartClick(path)}
-          className="rounded p-0.5 text-cyan-500 transition-colors hover:bg-cyan-500/10"
-          title={`Monitor ${path}`}
-          aria-label={`Monitor ${path}`}
-        >
-          <LineChartIcon className="h-3.5 w-3.5" />
-        </button>
-      )}
-      <button type="button" onClick={() => copyField(path, 'pair', source)} className="rounded p-0.5 text-emerald-500 transition-colors hover:bg-emerald-500/10" title={`Copy key and value: ${path}`} aria-label={`Copy key and value: ${path}`}>
-        <Copy className="h-3.5 w-3.5" />
-      </button>
-      <button type="button" onClick={() => copyField(path, 'key', source)} className="rounded p-0.5 text-amber-500 transition-colors hover:bg-amber-500/10" title={`Copy key: ${path}`} aria-label={`Copy key: ${path}`}>
-        <KeyRound className="h-3.5 w-3.5" />
-      </button>
-      <button type="button" onClick={() => copyField(path, 'value', source)} className="rounded p-0.5 text-sky-500 transition-colors hover:bg-sky-500/10" title={`Copy value: ${path}`} aria-label={`Copy value: ${path}`}>
-        <FileJson className="h-3.5 w-3.5" />
-      </button>
-    </span>
-  ) : <span className="mr-2 w-[4.75rem] shrink-0" />;
-  const diffs = useMemo(() => {
-    try {
-      // Try parsing as JSON first
-      const oldJson = JSON.parse(oldValue);
-      const newJson = JSON.parse(newValue);
-      return diffJson(oldJson, newJson);
-    } catch (e) {
-      // Fallback to line diff
-      return diffLines(oldValue || '', newValue || '');
-    }
-  }, [oldValue, newValue]);
-
-  const { formattedOld, formattedLatest } = useMemo(() => {
-    let oldStr = '';
-    let newStr = '';
-    diffs.forEach(part => {
-      if (!part.added) oldStr += part.value;
-      if (!part.removed) newStr += part.value;
-    });
-    // Remove trailing newline if present to match split behavior
-    if (oldStr.endsWith('\n')) oldStr = oldStr.slice(0, -1);
-    if (newStr.endsWith('\n')) newStr = newStr.slice(0, -1);
-    return { formattedOld: oldStr, formattedLatest: newStr };
-  }, [diffs]);
-
-  const handleCopy = (text: string) => {
-    try {
-      const parsed = JSON.parse(text);
-      navigator.clipboard.writeText(JSON.stringify(parsed, null, 2));
-    } catch {
-      navigator.clipboard.writeText(text);
-    }
-  };
-
-  const newPaths = useMemo(() => getLinePaths(formattedLatest), [formattedLatest]);
-  const oldPaths = useMemo(() => getLinePaths(formattedOld), [formattedOld]);
-
-  if (viewMode === 'latest') {
-    return (
-      <div className={cn("relative group font-mono text-xs flex flex-col rounded-md border", !noScroll && "overflow-hidden", className, theme.overlay === 'transparent' ? 'bg-transparent border-slate-700/30' : theme.mode === 'light' ? "bg-slate-100 border-slate-300" : "bg-slate-900/50 border-slate-700/50")}>
-        <div className={cn(
-          "z-20 pointer-events-none flex justify-end pr-2",
-          noScroll ? "sticky top-2 h-0" : "absolute top-2 right-2 w-full"
-        )}>
-          <div className="pointer-events-auto opacity-0 group-hover:opacity-100 transition-all">
-            <button 
-              onClick={() => handleCopy(newValue)}
-              className="p-1.5 bg-slate-800/80 hover:bg-cyan-500/20 text-slate-400 hover:text-cyan-300 rounded-md border border-slate-700/50 backdrop-blur-sm shadow-lg"
-              title="Copy formatted JSON"
-            >
-              <Copy className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-        <div className={cn(
-          "flex-1 p-2 whitespace-pre-wrap",
-          noScroll ? "overflow-visible" : "overflow-auto custom-scrollbar"
-        )}>
-          {formattedLatest.split('\n').map((line, i) => {
-            const path = newPaths[i];
-            const isActive = activeChartPaths.includes(path);
-            return (
-              <div key={i} className={cn("px-2 py-0.5 whitespace-pre flex items-center transition-colors", theme.mode === 'light' ? "hover:bg-slate-200/50" : "hover:bg-slate-800/50", isActive && "bg-cyan-900/30")}>
-                {renderFieldActions(path, newValue)}
-                <span className={cn(theme.mode === 'light' ? "text-slate-700" : "text-slate-300")} dangerouslySetInnerHTML={{ __html: syntaxHighlight(line, theme.mode === 'light') }} />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  if (viewMode === 'split') {
-    let oldLineIdx = 0;
-    let newLineIdx = 0;
-
-    return (
-      <div className={cn("relative group font-mono text-xs rounded-md flex flex-col border", !noScroll && "overflow-hidden", className, theme.overlay === 'transparent' ? 'bg-transparent border-slate-700/30' : theme.mode === 'light' ? "bg-slate-100 border-slate-300" : "bg-slate-900/50 border-slate-700/50")}>
-        <div className={cn(
-          "grid grid-cols-2 gap-4 text-xs font-sans font-medium border-b p-2 shrink-0",
-          theme.mode === 'light' 
-            ? "bg-slate-200/50 border-slate-300 text-slate-700" 
-            : "bg-slate-800/50 border-slate-700/50 text-slate-300",
-          noScroll && "sticky top-0 z-20"
-        )}>
-          <div className="flex justify-between items-center px-2">
-            <span>Previous</span>
-            <button 
-              onClick={() => handleCopy(oldValue)}
-              className={cn(
-                "p-1 rounded transition-colors",
-                theme.mode === 'light' 
-                  ? "text-slate-600 hover:bg-slate-300 hover:text-slate-800" 
-                  : "text-slate-400 hover:bg-slate-700 hover:text-slate-200"
-              )}
-              title="Copy formatted JSON"
-            >
-              <Copy className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="flex justify-between items-center px-2">
-            <span>Latest</span>
-            <button 
-              onClick={() => handleCopy(newValue)}
-              className={cn(
-                "p-1 rounded transition-colors",
-                theme.mode === 'light' 
-                  ? "text-slate-600 hover:bg-slate-300 hover:text-slate-800" 
-                  : "text-slate-400 hover:bg-slate-700 hover:text-slate-200"
-              )}
-              title="Copy formatted JSON"
-            >
-              <Copy className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-        <div className={cn(
-          "flex-1 p-2",
-          noScroll ? "overflow-visible" : "overflow-auto custom-scrollbar"
-        )}>
-          <div className="grid grid-cols-2 gap-4 min-w-max">
-            <div>
-              {diffs.map((part, index) => {
-                const lines = part.value.split('\n');
-                if (lines[lines.length - 1] === '') lines.pop();
-                
-                if (part.added) {
-                  return lines.map((_, i) => (
-                    <div key={`empty-added-${index}-${i}`} className="px-2 py-0.5 whitespace-pre min-h-[20px]">
-                      {' '}
-                    </div>
-                  ));
-                }
-
-                return lines.map((line, i) => {
-                  const path = oldPaths[oldLineIdx++];
-                  const isActive = activeChartPaths.includes(path);
-                  return (
-                    <div key={`${index}-${i}`} className={cn(
-                      "px-2 py-0.5 whitespace-pre min-h-[20px] flex items-center",
-                      part.removed ? "bg-rose-500/20 text-rose-300" : theme.mode === 'light' ? "text-slate-700" : "text-slate-300",
-                      isActive && !part.removed && "bg-cyan-900/30"
-                    )}>
-                      {renderFieldActions(path, oldValue)}
-                      <span dangerouslySetInnerHTML={{ __html: syntaxHighlight(line, theme.mode === 'light') }} />
-                    </div>
-                  );
-                });
-              })}
-            </div>
-            <div>
-              {diffs.map((part, index) => {
-                const lines = part.value.split('\n');
-                if (lines[lines.length - 1] === '') lines.pop();
-                
-                if (part.removed) {
-                  return lines.map((_, i) => (
-                    <div key={`empty-removed-${index}-${i}`} className="px-2 py-0.5 whitespace-pre min-h-[20px]">
-                      {' '}
-                    </div>
-                  ));
-                }
-
-                return lines.map((line, i) => {
-                  const path = newPaths[newLineIdx++];
-                  const isActive = activeChartPaths.includes(path);
-                  return (
-                    <div key={`${index}-${i}`} className={cn(
-                      "px-2 py-0.5 whitespace-pre min-h-[20px] flex items-center",
-                      part.added ? "bg-emerald-500/20 text-emerald-300" : theme.mode === 'light' ? "text-slate-700" : "text-slate-300",
-                      isActive && !part.added && "bg-cyan-900/30"
-                    )}>
-                      {renderFieldActions(path, newValue)}
-                      <span dangerouslySetInnerHTML={{ __html: syntaxHighlight(line, theme.mode === 'light') }} />
-                    </div>
-                  );
-                });
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Inline view
-  let oldLineIdx = 0;
-  let newLineIdx = 0;
+function FieldActions({ field, charts, toggleChart }: Monitoring & { field: Field }) {
+  const [open, setOpen] = useState(false);
+  const { path, keys, value } = field;
+  const key = keys[keys.length - 1];
+  const active = charts?.some(chart => chart.path === path);
+  const scalar = value !== null && typeof value !== 'object';
 
   return (
-    <div className={cn("relative group font-mono text-xs rounded-md flex flex-col border", !noScroll && "overflow-hidden", className, theme.overlay === 'transparent' ? 'bg-transparent border-slate-700/30' : theme.mode === 'light' ? "bg-slate-100 border-slate-300" : "bg-slate-900/50 border-slate-700/50")}>
-      <div className={cn(
-        "z-20 pointer-events-none flex justify-end pr-2",
-        noScroll ? "sticky top-2 h-0" : "absolute top-2 right-2 w-full"
-      )}>
-        <div className="pointer-events-auto opacity-0 group-hover:opacity-100 transition-all">
-          <button 
-            onClick={() => handleCopy(newValue)}
-            className="p-1.5 bg-slate-800/80 hover:bg-cyan-500/20 text-slate-400 hover:text-cyan-300 rounded-md border border-slate-700/50 backdrop-blur-sm shadow-lg"
-            title="Copy formatted JSON"
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
+    <span
+      className="relative ml-auto flex shrink-0 items-center gap-0.5 pl-1"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      {toggleChart && scalar && (
+        <button
+          type="button"
+          onClick={() => toggleChart(field)}
+          className={cn('rounded-md p-1 hover:bg-(--accent-soft) hover:text-(--accent)', active ? 'bg-(--accent-soft) text-(--accent)' : 'text-(--text-secondary)')}
+          title={active ? `Stop monitoring ${path}` : `Monitor ${path}`}
+          aria-pressed={active}
+        >
+          <ChartNoAxesCombined size={14} />
+        </button>
+      )}
+      <button
+        type="button"
+        title={`Copy options for ${path}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="rounded-md p-1 text-(--text-secondary) [@media(hover:hover)_and_(pointer:fine)]:hidden"
+      >
+        <Ellipsis size={14} />
+      </button>
+      <span className={cn('row-actions', open
+        ? 'absolute right-6 z-10 flex rounded-md border bg-(--bg-primary) shadow-sm'
+        : 'hidden [@media(hover:hover)_and_(pointer:fine)]:flex')}>
+        <CopyButton title={`Copy key and value: ${path}`} text={() => JSON.stringify({ [key]: value }, null, 2)} />
+        <CopyButton title={`Copy key: ${path}`} text={key} icon={KeyRound} />
+        <CopyButton title={`Copy value: ${path}`} text={() => typeof value === 'string' ? value : JSON.stringify(value, null, 2)} icon={FileJson} />
+      </span>
+    </span>
+  );
+}
+
+interface FieldPickerProps {
+  fields: Field[];
+  selected: Field[];
+  onChange: (fields: Field[]) => void;
+  onClose: () => void;
+}
+
+function FieldPicker({ fields, selected, onChange, onClose }: FieldPickerProps) {
+  const [search, setSearch] = useState('');
+  const visible = fields.filter(field => field.path.toLowerCase().includes(search.toLowerCase()));
+  const chosen = new Set(selected.map(field => field.path));
+
+  return (
+    <div
+      className="max-h-1/2 shrink-0 overflow-y-auto border-b p-2"
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="flex items-center gap-1">
+        <div className="-mx-3 min-w-0 flex-1">
+          <SearchField label="Search fields" autoFocus value={search} onChange={setSearch} />
         </div>
+        <button type="button" className="rounded-md p-2 text-(--accent)" onClick={() => onChange([])}>Clear all</button>
+        <button type="button" className="nx-icon" title="Close fields" onClick={onClose}><X size={15} /></button>
       </div>
-      <div className={cn(
-        "flex-1 py-2",
-        noScroll ? "overflow-visible" : "overflow-auto custom-scrollbar"
-      )}>
-        <div className="min-w-max">
-          {(() => {
-            const rows: React.ReactNode[] = [];
-            for (let i = 0; i < diffs.length; i++) {
-              const part = diffs[i];
-              const nextPart = diffs[i + 1];
-              
-              // Check if we have a removed followed by an added (a change)
-              if (part.removed && nextPart && nextPart.added) {
-                const removedLines = part.value.split('\n');
-                if (removedLines[removedLines.length - 1] === '') removedLines.pop();
-                
-                const addedLines = nextPart.value.split('\n');
-                if (addedLines[addedLines.length - 1] === '') addedLines.pop();
-                
-                const maxLines = Math.max(removedLines.length, addedLines.length);
-                
-                for (let j = 0; j < maxLines; j++) {
-                  if (j < removedLines.length) {
-                    const path = oldPaths[oldLineIdx++];
-                    const isActive = activeChartPaths.includes(path);
-                    rows.push(
-                      <div key={`removed-${i}-${j}`} className={cn("flex px-2 py-0.5 bg-rose-500/20 transition-colors items-center", isActive && "bg-rose-500/30")}>
-                        <div className="w-6 shrink-0 select-none text-right pr-2 mr-2 border-r border-slate-700/50 text-rose-500">-</div>
-                        {renderFieldActions(path, oldValue)}
-                        <div className={cn("whitespace-pre flex-1", theme.mode === 'light' ? "text-slate-700" : "text-slate-300")} dangerouslySetInnerHTML={{ __html: syntaxHighlight(removedLines[j], theme.mode === 'light') }} />
-                      </div>
-                    );
-                  }
-                  if (j < addedLines.length) {
-                    const path = newPaths[newLineIdx++];
-                    const isActive = activeChartPaths.includes(path);
-                    rows.push(
-                      <div key={`added-${i}-${j}`} className={cn("flex px-2 py-0.5 bg-emerald-500/20 transition-colors items-center", isActive && "bg-emerald-500/30")}>
-                        <div className="w-6 shrink-0 select-none text-right pr-2 mr-2 border-r border-slate-700/50 text-emerald-500">+</div>
-                        {renderFieldActions(path, newValue)}
-                        <div className={cn("whitespace-pre flex-1", theme.mode === 'light' ? "text-slate-700" : "text-slate-300")} dangerouslySetInnerHTML={{ __html: syntaxHighlight(addedLines[j], theme.mode === 'light') }} />
-                      </div>
-                    );
-                  }
-                }
-                i++; // Skip the next part since we handled it
-              } else {
-                // Normal rendering for unchanged, or isolated added/removed
-                const lines = part.value.split('\n');
-                if (lines[lines.length - 1] === '') lines.pop();
-                
-                lines.forEach((line, j) => {
-                  const isAdded = part.added;
-                  const isRemoved = part.removed;
-                  
-                  const path = isAdded ? newPaths[newLineIdx++] : (isRemoved ? oldPaths[oldLineIdx++] : newPaths[newLineIdx++]);
-                  if (!isAdded && !isRemoved) oldLineIdx++; // Increment oldLineIdx for unchanged lines too
-                  
-                  const isActive = activeChartPaths.includes(path);
-                  
-                  rows.push(
-                    <div key={`${i}-${j}`} className={cn(
-                      "flex px-2 py-0.5 transition-colors items-center",
-                      theme.mode === 'light' ? "hover:bg-slate-200/50" : "hover:bg-slate-800/50",
-                      isAdded ? "bg-emerald-500/20" :
-                      isRemoved ? "bg-rose-500/20" : "",
-                      isActive && !isAdded && !isRemoved && "bg-cyan-900/30"
-                    )}>
-                      <div className={cn(
-                        "w-6 shrink-0 select-none text-right pr-2 mr-2 border-r border-slate-700/50",
-                        isAdded ? "text-emerald-500" :
-                        isRemoved ? "text-rose-500" : "text-slate-600"
-                      )}>
-                        {isAdded ? '+' : isRemoved ? '-' : ' '}
-                      </div>
-                      {renderFieldActions(path, isRemoved ? oldValue : newValue)}
-                      <div className={cn("whitespace-pre flex-1", theme.mode === 'light' ? "text-slate-700" : "text-slate-300")} dangerouslySetInnerHTML={{ __html: syntaxHighlight(line, theme.mode === 'light') }} />
-                    </div>
-                  );
-                });
-              }
-            }
-            return rows;
-          })()}
-        </div>
+      <div className="custom-scrollbar mt-2 flex max-h-[min(18vh,9rem)] flex-wrap gap-1 overflow-auto">
+        {visible.map(field => {
+          const active = chosen.has(field.path);
+          return (
+            <button
+              key={field.path}
+              type="button"
+              className={cn('inline-flex max-w-full items-center gap-1 rounded-md px-2 py-1 font-mono break-all hover:text-(--accent)',
+                active ? 'bg-(--accent-soft) text-(--accent)' : 'bg-(--bg-tertiary) text-(--text-secondary)')}
+              aria-pressed={active}
+              onClick={() => onChange(active ? selected.filter(item => item.path !== field.path) : [...selected, field])}
+            >
+              {active && <Check size={13} />}
+              {field.path}
+            </button>
+          );
+        })}
+        {!visible.length && <span className="p-1 text-(--text-secondary)">No matching fields</span>}
       </div>
     </div>
   );
 }
+
+const modeLabels = { latest: 'Latest', inline: 'Inline', split: 'Split', raw: 'Raw' };
+const ROW_BATCH = 120;
+
+export const DiffViewer = memo(function DiffViewer({
+  payload, previousPayload, compact = false, charts, toggleChart,
+}: DiffViewerProps) {
+  const { theme } = useTheme();
+  const [mode, setMode] = useState<ViewMode>(compact ? 'latest' : 'inline');
+  const [selected, setSelected] = useState<Field[]>([]);
+  const [showPicker, setShowPicker] = useState(false);
+  const [showOnly, setShowOnly] = useState(false);
+  const [limit, setLimit] = useState(ROW_BATCH);
+  const showMore = useRef<HTMLButtonElement>(null);
+  const hasPrevious = previousPayload !== undefined;
+  const compare = hasPrevious && (mode === 'inline' || mode === 'split');
+  const filtered = showOnly && selected.length > 0 && mode !== 'raw';
+  const lines = useMemo(() => formatPayload(payload, [], compare), [payload, compare]);
+  const fields = useMemo(() => lines.flatMap(line => line.field ? [line.field] : []), [lines]);
+  const latest = useMemo(() => filtered ? formatPayload(payload, selected) : lines, [filtered, lines, payload, selected]);
+  const previous = useMemo(() =>
+    compare ? formatPayload(parsePayload(previousPayload), filtered ? selected : [], !filtered) : [],
+  [compare, previousPayload, filtered, selected]);
+  const rows = useMemo(() =>
+    compare ? comparePayloads(previous, latest) : latest.map(line => ({ latest: line, previous: undefined, changed: false })),
+  [compare, previous, latest]);
+  const split = compare && mode === 'split';
+  const modes: ViewMode[] = compact ? ['latest', 'raw', 'inline'] : ['latest', 'inline', 'split', 'raw'];
+  const copyLatest = () => mode === 'raw' ? payload.raw : latest.map(line => line.text).join('\n');
+  const moreRows = mode !== 'raw' && rows.length > limit;
+
+  // Large arrays can have thousands of fields. Grow the DOM as the user
+  // scrolls, while search, comparison and copying still use the entire payload.
+  useEffect(() => {
+    const target = showMore.current;
+    if (!target || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setLimit(current => current + ROW_BATCH);
+    }, { root: target.parentElement, rootMargin: '240px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [moreRows, limit]);
+
+  function renderLine(line?: PayloadLine, sign = '') {
+    if (!line) return <div />;
+    return (
+      <div className={cn(
+        'group flex min-h-6 min-w-0 items-start gap-1 px-2 hover:bg-(--bg-tertiary)',
+        sign === '+' && 'bg-emerald-500/10',
+        sign === '-' && 'bg-rose-500/10',
+      )}>
+        {compare && (
+          <span aria-hidden="true" className={cn('w-3 shrink-0 select-none', sign === '+' ? 'text-emerald-600' : 'text-rose-500')}>
+            {sign}
+          </span>
+        )}
+        <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {payload.kind === 'JSON' || line.field ? highlight(line.text, theme.mode === 'light') : line.text}
+        </span>
+        {line.field && <FieldActions field={line.field} charts={charts} toggleChart={toggleChart} />}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border border-(--border-primary) bg-(--bg-secondary) text-xs',
+      compact ? 'max-h-[min(70vh,32rem)]' : 'min-h-40 flex-1')}>
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-(--border-primary) p-1.5">
+        <div role="group" aria-label="Message view" className="flex items-center gap-0.5">
+          {modes.map(value => {
+            const label = compact && value === 'latest' ? 'Formatted' : compact && value === 'inline' ? 'Diff' : modeLabels[value];
+            const disabled = !hasPrevious && (value === 'inline' || value === 'split');
+            const active = !compare && mode !== 'raw' ? value === 'latest' : mode === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                disabled={disabled}
+                title={disabled ? 'Waiting for a previous message' : label}
+                aria-pressed={active}
+                className={cn('rounded-md px-2 py-1.5 font-medium disabled:opacity-45', active
+                  ? 'bg-(--accent-soft) text-(--accent)'
+                  : 'text-(--text-secondary) enabled:hover:bg-(--bg-tertiary)')}
+                onClick={() => setMode(value)}
+              >{label}</button>
+            );
+          })}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          {mode !== 'raw' && (fields.length > 0 || selected.length > 0) && (
+            <>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-(--text-secondary) hover:bg-(--bg-tertiary)"
+                aria-expanded={showPicker}
+                onClick={() => setShowPicker(!showPicker)}
+              >
+                <Filter size={13} /> Fields {selected.length > 0 && `(${selected.length})`}
+              </button>
+              {selected.length > 0 && (
+                <button type="button" aria-pressed={filtered} onClick={() => setShowOnly(!showOnly)} className="rounded-md p-1 text-(--accent)">
+                  {filtered ? 'Show all' : 'Selected only'}
+                </button>
+              )}
+            </>
+          )}
+          {!split && <CopyButton title="Copy payload" className="p-2" text={copyLatest} />}
+        </div>
+      </div>
+      {showPicker && mode !== 'raw' && (
+        <FieldPicker
+          fields={fields}
+          selected={selected}
+          onChange={items => { setSelected(items); if (!items.length) setShowOnly(false); }}
+          onClose={() => setShowPicker(false)}
+        />
+      )}
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+        {mode === 'raw' ? (
+          <pre className="p-3 font-mono leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{payload.raw}</pre>
+        ) : (
+          <div className={cn('py-2 font-mono leading-6 select-text', split && 'grid min-w-[30rem] grid-cols-2 pt-0')}>
+            {split && (
+              <>
+                <div className="sticky top-0 z-10 flex items-center justify-between border-r border-(--border-primary) bg-(--bg-tertiary) px-3 py-1 font-sans">
+                  Previous <CopyButton title="Copy previous payload" text={() => previous.map(line => line.text).join('\n')} />
+                </div>
+                <div className="sticky top-0 z-10 flex items-center justify-between bg-(--bg-tertiary) px-3 py-1 font-sans">
+                  Latest <CopyButton title="Copy latest payload" text={copyLatest} />
+                </div>
+              </>
+            )}
+            {rows.slice(0, limit).map(({ previous, latest, changed }, i) => (
+              <Fragment key={i}>
+                {(split || (changed && previous)) && renderLine(previous, changed ? '-' : '')}
+                {(split || latest) && renderLine(latest, changed ? '+' : '')}
+              </Fragment>
+            ))}
+          </div>
+        )}
+        {moreRows && (
+          <button ref={showMore} type="button" className="w-full p-2 text-(--accent)" onClick={() => setLimit(limit + ROW_BATCH)}>
+            Show more lines
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});

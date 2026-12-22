@@ -1,344 +1,180 @@
-
 export type Language = 'go' | 'python' | 'cpp' | 'java' | 'typescript';
 
-function toPascalCase(str: string): string {
-  return str
-    .replace(/[^a-zA-Z0-9]+(.)/g, (m, chr) => chr.toUpperCase())
-    .replace(/^(.)/, (m, chr) => chr.toUpperCase());
+interface Field {
+  key: string;
+  name: string;
+  type: string;
+  missing: boolean;
 }
 
-function toSnakeCase(str: string): string {
-  return str.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`).replace(/^_/, '');
+interface Syntax {
+  header: string;
+  integer: string;
+  decimal: string;
+  string: string;
+  boolean: string;
+  unknown: string;
+  array: (item: string) => string;
+  nullable: (type: string) => string;
+  field: (field: Field) => string;
+  object: (name: string, fields: string, root: boolean) => string;
+  alias: (name: string, type: string) => string;
 }
 
-function getTypeName(val: any): string {
-  if (val === null) return 'any';
-  if (Array.isArray(val)) return 'array';
-  return typeof val;
+const jsonKey = ({ key, name }: Field) => key === name ? '' : ` // JSON key ${JSON.stringify(key)}`;
+
+const syntax: Record<Language, Syntax> = {
+  go: {
+    header: '',
+    integer: 'int64', decimal: 'float64', string: 'string', boolean: 'bool', unknown: 'interface{}',
+    array: item => `[]${item}`,
+    nullable: type => `*${type}`,
+    field: ({ key, name, type }) => {
+      const tag = JSON.stringify(key === '-' ? '-,' : key).replaceAll('`', '\\x60');
+      return `\t${name} ${type} \`json:${tag}\``;
+    },
+    object: (name, fields) => `type ${name} struct {\n${fields}\n}`,
+    alias: (name, type) => `type ${name} ${type}`,
+  },
+  python: {
+    header: 'from dataclasses import dataclass, field\nfrom typing import Any, List, Optional',
+    integer: 'int', decimal: 'float', string: 'str', boolean: 'bool', unknown: 'Any',
+    array: item => `List[${item}]`,
+    nullable: type => `Optional[${type}]`,
+    field: ({ key, name, type }) => {
+      const metadata = key === name ? '' : ` = field(metadata={"json": ${JSON.stringify(key)}})`;
+      return `    ${name}: ${type}${metadata}`;
+    },
+    object: (name, fields) => `@dataclass\nclass ${name}:\n${fields || '    pass'}`,
+    alias: (name, type) => `${name} = ${type}`,
+  },
+  typescript: {
+    header: '',
+    integer: 'number', decimal: 'number', string: 'string', boolean: 'boolean', unknown: 'unknown',
+    array: item => `${item}[]`,
+    nullable: type => `(${type} | null)`,
+    field: ({ name, type, missing }) => `  ${name}${missing ? '?' : ''}: ${type};`,
+    object: (name, fields) => `export interface ${name} {\n${fields}\n}`,
+    alias: (name, type) => `export type ${name} = ${type};`,
+  },
+  cpp: {
+    header: '#include <any>\n#include <cstdint>\n#include <optional>\n#include <string>\n#include <vector>',
+    integer: 'std::int64_t', decimal: 'double', string: 'std::string', boolean: 'bool', unknown: 'std::any',
+    array: item => `std::vector<${item}>`,
+    nullable: type => `std::optional<${type}>`,
+    field: field => `    ${field.type} ${field.name};${jsonKey(field)}`,
+    object: (name, fields) => `struct ${name} {\n${fields}\n};`,
+    alias: (name, type) => `using ${name} = ${type};`,
+  },
+  java: {
+    header: 'import java.util.ArrayList;\nimport java.util.List;',
+    integer: 'Long', decimal: 'Double', string: 'String', boolean: 'Boolean', unknown: 'Object',
+    array: item => `List<${item}>`,
+    nullable: type => type,
+    field: field => `    private ${field.type} ${field.name};${jsonKey(field)}`,
+    object: (name, fields, root) => `${root ? 'public ' : ''}class ${name} {\n${fields}\n}`,
+    alias: (name, type) => type.startsWith('List<')
+      ? `public class ${name} extends ${type.replace('List<', 'ArrayList<')} {}`
+      : `public class ${name} {\n    private ${type} value;\n}`,
+  },
+};
+
+const keywords = (words: string) => new Set(words.trim().split(/\s+/));
+const reserved = {
+  python: keywords(`
+    and as assert async await break class continue def del elif else except finally for from global if
+    import in is lambda nonlocal not or pass raise return try while with yield
+    Any List Optional True False None dataclass field str bool int float
+  `),
+  java: keywords(`
+    abstract assert boolean break byte case catch char class const continue default do double else enum extends
+    final finally float for goto if implements import instanceof int interface long native new package private
+    protected public return short static strictfp super switch synchronized this throw throws transient try
+    void volatile while true false null ArrayList List Object Long Double String Boolean
+  `),
+  cpp: keywords(`
+    alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t char32_t
+    class co_await co_return co_yield compl concept const consteval constexpr constinit const_cast continue
+    decltype default delete do double dynamic_cast else enum explicit export extern false float for friend
+    goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private
+    protected public register reinterpret_cast requires return short signed sizeof static static_assert
+    static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned
+    using virtual void volatile wchar_t while xor xor_eq std NULL EOF
+  `),
+};
+
+function pascalCase(value: string) {
+  const words = value.match(/[a-zA-Z0-9]+/g) ?? [];
+  return words.map(word => word[0].toUpperCase() + word.slice(1)).join('');
 }
 
-export function generateCode(json: any, lang: Language, rootName: string = 'Message'): string {
-  switch (lang) {
-    case 'go':
-      return generateGo(json, rootName);
-    case 'python':
-      return generatePython(json, rootName);
-    case 'cpp':
-      return generateCpp(json, rootName);
-    case 'java':
-      return generateJava(json, rootName);
-    case 'typescript':
-      return generateTypeScript(json, rootName);
-    default:
-      return '';
-  }
+function unique(base: string, used: Set<string>) {
+  let name = base;
+  for (let i = 2; used.has(name); i++) name = base + i;
+  used.add(name);
+  return name;
 }
 
-function generateGo(json: any, name: string): string {
-  let structs: string[] = [];
-  
-  function build(obj: any, structName: string): string {
-    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
-      return goType(obj);
-    }
-
-    let fields = [];
-    for (const [key, val] of Object.entries(obj)) {
-      const pascalKey = toPascalCase(key);
-      let typeStr = '';
-      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-        const subName = structName + pascalKey;
-        typeStr = subName;
-        build(val, subName);
-      } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
-        const subName = structName + pascalKey + 'Item';
-        typeStr = `[]${subName}`;
-        build(val[0], subName);
-      } else {
-        typeStr = goType(val);
-      }
-      fields.push(`\t${pascalKey} ${typeStr} \`json:"${key}"\``);
-    }
-    
-    structs.push(`type ${structName} struct {\n${fields.join('\n')}\n}`);
-    return structName;
+function fieldName(key: string, lang: Language, types: Set<string>, used: Set<string>) {
+  if (lang === 'typescript') return /^[$A-Za-z_][$\w]*$/.test(key) ? key : JSON.stringify(key);
+  if (lang === 'go') {
+    const name = pascalCase(key);
+    return unique(/^[A-Z]/.test(name) ? name : 'Field' + name, used);
   }
-
-  function goType(val: any): string {
-    if (val === null) return 'interface{}';
-    if (Array.isArray(val)) {
-      if (val.length === 0) return '[]interface{}';
-      return `[]${goType(val[0])}`;
-    }
-    switch (typeof val) {
-      case 'number': return Number.isInteger(val) ? 'int64' : 'float64';
-      case 'string': return 'string';
-      case 'boolean': return 'bool';
-      default: return 'interface{}';
-    }
-  }
-
-  const rootName = toPascalCase(name);
-  if (Array.isArray(json)) {
-    let itemType = 'interface{}';
-    if (json.length > 0) {
-      if (json[0] !== null && typeof json[0] === 'object' && !Array.isArray(json[0])) {
-        itemType = `${rootName}Item`;
-        build(json[0], itemType);
-      } else {
-        itemType = goType(json[0]);
-      }
-    }
-    structs.push(`type ${rootName} []${itemType}`);
-  } else {
-    build(json, rootName);
-  }
-  return structs.reverse().join('\n\n');
+  const name = key.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_(?=[A-Z]|$)/, '') || 'value';
+  return unique(/^\d/.test(name) || types.has(name) ? 'field_' + name : name, used);
 }
 
-function generatePython(json: any, name: string): string {
-  let classes: string[] = [];
-  
-  function build(obj: any, className: string): string {
-    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
-      return pyType(obj);
-    }
-
-    let fields = [];
-    for (const [key, val] of Object.entries(obj)) {
-      let typeStr = '';
-      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-        const subName = className + toPascalCase(key);
-        typeStr = subName;
-        build(val, subName);
-      } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
-        const subName = className + toPascalCase(key) + 'Item';
-        typeStr = `List[${subName}]`;
-        build(val[0], subName);
-      } else {
-        typeStr = pyType(val);
-      }
-      fields.push(`    ${key}: ${typeStr}`);
-    }
-    
-    classes.push(`@dataclass\nclass ${className}:\n${fields.join('\n') || '    pass'}`);
-    return className;
-  }
-
-  function pyType(val: any): string {
-    if (val === null) return 'Any';
-    if (Array.isArray(val)) {
-      if (val.length === 0) return 'List[Any]';
-      return `List[${pyType(val[0])}]`;
-    }
-    switch (typeof val) {
-      case 'number': return Number.isInteger(val) ? 'int' : 'float';
-      case 'string': return 'str';
-      case 'boolean': return 'bool';
-      default: return 'Any';
-    }
-  }
-
-  classes.push('from dataclasses import dataclass\nfrom typing import List, Any\n');
-  const rootName = toPascalCase(name);
-  if (Array.isArray(json)) {
-    let itemType = 'Any';
-    if (json.length > 0) {
-      if (json[0] !== null && typeof json[0] === 'object' && !Array.isArray(json[0])) {
-        itemType = `${rootName}Item`;
-        build(json[0], itemType);
-      } else {
-        itemType = pyType(json[0]);
-      }
-    }
-    classes.push(`${rootName} = List[${itemType}]`);
-  } else {
-    build(json, rootName);
-  }
-  return classes.join('\n\n');
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function generateTypeScript(json: any, name: string): string {
-  let interfaces: string[] = [];
-  
-  function build(obj: any, interfaceName: string): string {
-    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
-      return tsType(obj);
-    }
+export function generateCode(json: unknown, lang: Language, rootName = 'Message'): string {
+  if (!Object.hasOwn(syntax, lang)) return '';
+  const format = syntax[lang];
+  const types = new Set<string>(lang === 'go' || lang === 'typescript' ? [] : reserved[lang]);
+  const declarations: string[] = [];
+  const base = pascalCase(rootName);
+  const root = unique(/^[A-Z]/.test(base) ? base : 'Message' + base, types);
 
-    let fields = [];
-    for (const [key, val] of Object.entries(obj)) {
-      let typeStr = '';
-      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-        const subName = interfaceName + toPascalCase(key);
-        typeStr = subName;
-        build(val, subName);
-      } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
-        const subName = interfaceName + toPascalCase(key) + 'Item';
-        typeStr = `${subName}[]`;
-        build(val[0], subName);
-      } else {
-        typeStr = tsType(val);
+  // Inspect every item. Only emit a named type when its declaration can be built.
+  function infer(samples: unknown[], suggested: string, missing = false, depth = 0): string {
+    if (depth >= 100) return format.unknown;
+    const values = samples.filter(value => value != null);
+    if (!values.length) return format.unknown;
+    let type: string;
+    if (values.every(Array.isArray)) {
+      type = format.array(infer(values.flat(), suggested + 'Item', false, depth + 1));
+    } else if (values.every(isRecord)) {
+      type = suggested === root ? root : unique(suggested, types);
+      const columns = new Map<string, unknown[]>();
+      for (const record of values) {
+        for (const [key, value] of Object.entries(record)) {
+          const column = columns.get(key) ?? [];
+          column.push(value);
+          columns.set(key, column);
+        }
       }
-      fields.push(`  ${key}: ${typeStr};`);
+      const fields = Array.from(columns, ([key, column]) => {
+        const missing = column.length < values.length;
+        return { key, type: infer(column, type + (pascalCase(key) || 'Field'), missing, depth + 1), missing };
+      });
+      const used = new Set<string>();
+      const lines = fields.map(field => format.field({ ...field, name: fieldName(field.key, lang, types, used) }));
+      declarations.push(format.object(type, lines.join('\n'), type === root));
+    } else if (values.every(value => typeof value === 'number')) {
+      type = values.every(Number.isSafeInteger) ? format.integer : format.decimal;
+    } else if (values.every(value => typeof value === 'string')) {
+      type = format.string;
+    } else if (values.every(value => typeof value === 'boolean')) {
+      type = format.boolean;
+    } else {
+      return format.unknown;
     }
-    
-    interfaces.push(`export interface ${interfaceName} {\n${fields.join('\n')}\n}`);
-    return interfaceName;
+    return values.length < samples.length || (missing && lang !== 'typescript') ? format.nullable(type) : type;
   }
 
-  function tsType(val: any): string {
-    if (val === null) return 'any';
-    if (Array.isArray(val)) {
-      if (val.length === 0) return 'any[]';
-      return `${tsType(val[0])}[]`;
-    }
-    switch (typeof val) {
-      case 'number': return 'number';
-      case 'string': return 'string';
-      case 'boolean': return 'boolean';
-      default: return 'any';
-    }
-  }
-
-  const rootName = toPascalCase(name);
-  if (Array.isArray(json)) {
-    let itemType = 'any';
-    if (json.length > 0) {
-      if (json[0] !== null && typeof json[0] === 'object' && !Array.isArray(json[0])) {
-        itemType = `${rootName}Item`;
-        build(json[0], itemType);
-      } else {
-        itemType = tsType(json[0]);
-      }
-    }
-    interfaces.push(`export type ${rootName} = ${itemType}[];`);
-  } else {
-    build(json, rootName);
-  }
-  return interfaces.reverse().join('\n\n');
-}
-
-function generateCpp(json: any, name: string): string {
-  let structs: string[] = [];
-  
-  function build(obj: any, structName: string): string {
-    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
-      return cppType(obj);
-    }
-
-    let fields = [];
-    for (const [key, val] of Object.entries(obj)) {
-      let typeStr = '';
-      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-        const subName = structName + toPascalCase(key);
-        typeStr = subName;
-        build(val, subName);
-      } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
-        const subName = structName + toPascalCase(key) + 'Item';
-        typeStr = `std::vector<${subName}>`;
-        build(val[0], subName);
-      } else {
-        typeStr = cppType(val);
-      }
-      fields.push(`    ${typeStr} ${key};`);
-    }
-    
-    structs.push(`struct ${structName} {\n${fields.join('\n')}\n};`);
-    return structName;
-  }
-
-  function cppType(val: any): string {
-    if (val === null) return 'nlohmann::json';
-    if (Array.isArray(val)) {
-      if (val.length === 0) return 'std::vector<nlohmann::json>';
-      return `std::vector<${cppType(val[0])}>`;
-    }
-    switch (typeof val) {
-      case 'number': return Number.isInteger(val) ? 'int64_t' : 'double';
-      case 'string': return 'std::string';
-      case 'boolean': return 'bool';
-      default: return 'nlohmann::json';
-    }
-  }
-
-  structs.push('#include <string>\n#include <vector>\n#include <cstdint>\n#include <nlohmann/json.hpp>\n');
-  const rootName = toPascalCase(name);
-  if (Array.isArray(json)) {
-    let itemType = 'nlohmann::json';
-    if (json.length > 0) {
-      if (json[0] !== null && typeof json[0] === 'object' && !Array.isArray(json[0])) {
-        itemType = `${rootName}Item`;
-        build(json[0], itemType);
-      } else {
-        itemType = cppType(json[0]);
-      }
-    }
-    structs.push(`using ${rootName} = std::vector<${itemType}>;`);
-  } else {
-    build(json, rootName);
-  }
-  return structs.join('\n\n');
-}
-
-function generateJava(json: any, name: string): string {
-  let classes: string[] = [];
-  
-  function build(obj: any, className: string): string {
-    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
-      return javaType(obj);
-    }
-
-    let fields = [];
-    for (const [key, val] of Object.entries(obj)) {
-      let typeStr = '';
-      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-        const subName = className + toPascalCase(key);
-        typeStr = subName;
-        build(val, subName);
-      } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
-        const subName = className + toPascalCase(key) + 'Item';
-        typeStr = `List<${subName}>`;
-        build(val[0], subName);
-      } else {
-        typeStr = javaType(val);
-      }
-      fields.push(`    private ${typeStr} ${key};`);
-    }
-    
-    classes.push(`public class ${className} {\n${fields.join('\n')}\n}`);
-    return className;
-  }
-
-  function javaType(val: any): string {
-    if (val === null) return 'Object';
-    if (Array.isArray(val)) {
-      if (val.length === 0) return 'List<Object>';
-      return `List<${javaType(val[0])}>`;
-    }
-    switch (typeof val) {
-      case 'number': return Number.isInteger(val) ? 'Long' : 'Double';
-      case 'string': return 'String';
-      case 'boolean': return 'Boolean';
-      default: return 'Object';
-    }
-  }
-
-  classes.push('import java.util.ArrayList;\nimport java.util.List;\n');
-  const rootName = toPascalCase(name);
-  if (Array.isArray(json)) {
-    let itemType = 'Object';
-    if (json.length > 0) {
-      if (json[0] !== null && typeof json[0] === 'object' && !Array.isArray(json[0])) {
-        itemType = `${rootName}Item`;
-        build(json[0], itemType);
-      } else {
-        itemType = javaType(json[0]);
-      }
-    }
-    classes.push(`public class ${rootName} extends ArrayList<${itemType}> {\n}`);
-  } else {
-    build(json, rootName);
-  }
-  return classes.join('\n\n');
+  const type = infer([json], root);
+  if (type !== root) declarations.push(format.alias(root, type));
+  return [format.header, ...declarations].filter(Boolean).join('\n\n');
 }
