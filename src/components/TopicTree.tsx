@@ -1,385 +1,204 @@
-import { useState, useMemo, useEffect } from 'react';
-import { ChevronRight, ChevronDown, Folder, FolderOpen, Hash, Search, PanelRightClose, PanelRightOpen, Star } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, Hash, Layers, Star } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { useTheme } from '../contexts/ThemeContext';
-
-interface TreeNode {
-  name: string;
-  fullPath: string;
-  children: Record<string, TreeNode>;
-  messageCount: number;
-  topicCount: number;
-  isLeaf: boolean;
-  hasChildren: boolean;
-}
-
-function buildTree(topics: string[], counts: Record<string, number>): TreeNode {
-  const root: TreeNode = { name: 'root', fullPath: '', children: {}, messageCount: 0, topicCount: 0, isLeaf: false, hasChildren: false };
-
-  topics.forEach(topic => {
-    const parts = topic.split('/');
-    let current = root;
-    let path = '';
-
-    parts.forEach((part, index) => {
-      path = index === 0 ? part : `${path}/${part}`;
-      if (!current.children[part]) {
-        current.children[part] = {
-          name: part,
-          fullPath: path,
-          children: {},
-          messageCount: 0,
-          topicCount: 0,
-          isLeaf: false,
-          hasChildren: false
-        };
-      }
-      current = current.children[part];
-    });
-    current.isLeaf = true;
-    current.messageCount = counts[topic] || 0;
-    current.topicCount = 1; // Leaf node has 1 topic
-  });
-
-  // Calculate topic counts for parent nodes
-  const calculateTopicCounts = (node: TreeNode): number => {
-    if (node.isLeaf) {
-      return node.topicCount;
-    }
-    
-    let totalTopics = 0;
-    const childrenKeys = Object.keys(node.children);
-    node.hasChildren = childrenKeys.length > 0;
-    
-    Object.values(node.children).forEach(child => {
-      totalTopics += calculateTopicCounts(child);
-    });
-    node.topicCount = totalTopics;
-    return totalTopics;
-  };
-
-  calculateTopicCounts(root);
-
-  return root;
-}
-
-const TreeNodeView = ({ 
-  node, 
-  selectedTopic, 
-  onSelectTopic, 
-  onAddToFavorites,
-  level = 0,
-  isSearching = false,
-  autoExpand = false,
-  expandedState,
-  setExpandedState
-}: { 
-  node: TreeNode, 
-  selectedTopic: string | null, 
-  onSelectTopic: (t: string) => void,
-  onAddToFavorites: (topic: string, isWildcard: boolean) => void,
-  level?: number,
-  isSearching?: boolean,
-  autoExpand?: boolean,
-  expandedState?: Map<string, boolean>,
-  setExpandedState?: (state: Map<string, boolean>) => void
-}) => {
-  const { theme, themeClasses } = useTheme();
-  const nodeKey = node.fullPath || 'root';
-  const [localExpanded, setLocalExpanded] = useState(autoExpand);
-  const hasChildren = node.hasChildren;
-  const isSelected = selectedTopic === node.fullPath;
-
-  // 使用全局状态或本地状态
-  const isExpanded = expandedState && setExpandedState 
-    ? (expandedState.get(nodeKey) || false)
-    : localExpanded;
-
-  const setExpanded = (value: boolean) => {
-    if (expandedState && setExpandedState) {
-      const newState = new Map(expandedState);
-      newState.set(nodeKey, value);
-      setExpandedState(newState);
-    } else {
-      setLocalExpanded(value);
-    }
-  };
-
-  useEffect(() => {
-    if (isSearching) {
-      setExpanded(true);
-    }
-  }, [isSearching]);
-
-  useEffect(() => {
-    if (autoExpand) {
-      setExpanded(true);
-    }
-  }, [autoExpand]);
-
-  // Determine display count and label
-  const displayCount = node.isLeaf ? node.messageCount : node.topicCount;
-  const countLabel = node.isLeaf ? 'msgs' : 'topics';
-
-  return (
-    <div className="select-none">
-      <div 
-        className={cn(
-          "flex items-center gap-1.5 py-1.5 px-2 rounded-md cursor-pointer transition-colors group",
-          theme.overlay === 'transparent' ? "hover:bg-slate-800/30" : theme.mode === 'light' ? "hover:bg-slate-200" : "hover:bg-slate-800/50",
-          isSelected 
-            ? "bg-cyan-500/20 text-cyan-400"
-            : themeClasses.textPrimary
-        )}
-        style={{ paddingLeft: `${level * 12 + 8}px` }}
-        onClick={() => {
-          if (node.messageCount > 0) {
-            onSelectTopic(node.fullPath);
-          } else if (hasChildren) {
-            setExpanded(!isExpanded);
-          }
-        }}
-      >
-        <div 
-          className="w-4 h-4 flex items-center justify-center cursor-pointer shrink-0"
-          onClick={(e) => {
-            if (hasChildren) {
-              e.stopPropagation();
-              setExpanded(!isExpanded);
-            }
-          }}
-        >
-          {hasChildren ? (
-            isExpanded ? <ChevronDown className={cn("w-3.5 h-3.5", themeClasses.textSecondary)} /> : <ChevronRight className={cn("w-3.5 h-3.5", themeClasses.textSecondary)} />
-          ) : <span className="w-3.5 h-3.5" />}
-        </div>
-        
-        {hasChildren ? (
-          isExpanded ? <FolderOpen className={cn("w-4 h-4 shrink-0", theme.mode === 'light' ? "text-purple-600" : "text-purple-400")} /> : <Folder className={cn("w-4 h-4 shrink-0", theme.mode === 'light' ? "text-purple-600" : "text-purple-400")} />
-        ) : (
-          <Hash className={cn("w-4 h-4 shrink-0", theme.mode === 'light' ? "text-cyan-600" : "text-cyan-400")} />
-        )}
-        
-        <span className={cn(
-          "text-sm truncate", 
-          isSelected ? "font-medium text-cyan-400" : themeClasses.textPrimary
-        )}>
-          {node.name === '' ? (level === 0 ? '/' : '(empty)') : node.name}
-        </span>
-
-        {/* Add to favorites button - for all nodes with topics */}
-        {displayCount > 0 && onAddToFavorites && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              // For non-leaf nodes, use wildcard subscription
-              const isWildcard = !node.isLeaf && hasChildren;
-              onAddToFavorites(node.fullPath, isWildcard);
-            }}
-            className={cn(
-              "opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded hover:bg-cyan-500/20",
-              theme.overlay === 'transparent' && theme.mode === 'light'
-                ? "text-slate-500 hover:text-cyan-600"
-                : theme.mode === 'light'
-                  ? "text-slate-400 hover:text-cyan-600"
-                  : "text-slate-500 hover:text-cyan-400"
-            )}
-            title={node.isLeaf ? "Add to favorites" : "Add all sub-topics to favorites"}
-          >
-            <Star className="w-3 h-3" />
-          </button>
-        )}
-        
-        {/* Count display */}
-        {displayCount > 0 && (
-          <div className={cn(
-            "ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded-full shrink-0 flex items-center gap-1",
-            theme.overlay === 'transparent'
-              ? "bg-slate-800/50 text-slate-300"
-              : theme.mode === 'light' 
-                ? "bg-slate-200 text-slate-700" 
-                : "bg-slate-800 text-slate-300"
-          )}>
-            <span>{displayCount}</span>
-          </div>
-        )}
-      </div>
-      
-      {isExpanded && hasChildren && (
-        <div>
-          {Object.values(node.children)
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map(child => (
-            <TreeNodeView 
-              key={child.fullPath} 
-              node={child} 
-              selectedTopic={selectedTopic} 
-              onSelectTopic={onSelectTopic}
-              onAddToFavorites={onAddToFavorites}
-              level={level + 1} 
-              isSearching={isSearching}
-              autoExpand={autoExpand}
-              expandedState={expandedState}
-              setExpandedState={setExpandedState}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
+import { buildTopicTree, scrollToTopic, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows, type TopicRow } from '../lib/topics';
+import { SearchField } from './SearchField';
 
 interface TopicTreeProps {
-  topics: string[];
   messageCounts: Record<string, number>;
+  topicNames?: string[];
   selectedTopic: string | null;
-  onSelectTopic: (topic: string) => void;
-  onAddToFavorites?: (topic: string, isWildcard: boolean) => void;
-  isCollapsed?: boolean;
-  onToggleCollapse?: () => void;
-  autoExpand?: boolean;
+  onSelectTopic: (topic: string | null) => void;
+  favorites: string[];
+  onFavorite: (topic: string) => void;
 }
 
-export function TopicTree({ 
-  topics, 
-  messageCounts, 
-  selectedTopic, 
-  onSelectTopic,
-  onAddToFavorites,
-  isCollapsed = false,
-  onToggleCollapse,
-  autoExpand = false,
-}: TopicTreeProps) {
-  const { theme, themeClasses } = useTheme();
-  const [searchQuery, setSearchQuery] = useState('');
-  const [expandedState, setExpandedState] = useState<Map<string, boolean>>(new Map());
+function focusRow(list: HTMLDivElement, index: number) {
+  const row = list.querySelector(`[data-row="${index}"]`);
+  const button = row?.querySelector<HTMLButtonElement>('[data-select]:enabled') ?? row?.querySelector<HTMLButtonElement>('button:enabled');
+  button?.focus({ preventScroll: true });
+}
 
-  const filteredTopics = useMemo(() => {
-    if (!searchQuery.trim()) return topics;
-    const lowerQuery = searchQuery.toLowerCase();
-    return topics.filter(t => t.toLowerCase().includes(lowerQuery));
-  }, [topics, searchQuery]);
+export function TopicTree({ messageCounts, topicNames, selectedTopic, onSelectTopic, favorites, onFavorite }: TopicTreeProps) {
+  const [search, setSearch] = useState('');
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const [scrollTop, setScrollTop] = useState(0);
+  const [height, setHeight] = useState(0);
+  const viewport = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<number | null>(null);
+  const savedTopics = useMemo(() => new Set(favorites), [favorites]);
 
-  const tree = useMemo(() => buildTree(filteredTopics, messageCounts), [filteredTopics, messageCounts]);
+  // Only the topic index drives the hierarchy. Read fresh counters for visible rows below.
+  const source = topicNames ?? messageCounts;
+  const { branches, rows, total } = useMemo(() => {
+    const { branches, rows, total } = buildTopicTree(source);
+    return { branches, rows, total };
+  }, [source]);
+  const query = search.trim().toLowerCase();
+  const searching = !!query;
+  const visible = useMemo(() => visibleTopicRows(rows, collapsed, query), [rows, query, collapsed]);
+  const allExpanded = rows.length === visible.length;
+  const { start, end } = topicWindow(visible.length, scrollTop, height);
+
+  useLayoutEffect(() => {
+    const list = viewport.current!;
+    const measure = () => setHeight(list.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (pendingFocus.current === null) return;
+    focusRow(viewport.current!, pendingFocus.current);
+    pendingFocus.current = null;
+  }, [scrollTop]);
+
+  function resetScroll() {
+    if (viewport.current) viewport.current.scrollTop = 0;
+    setScrollTop(0);
+  }
+
+  function toggle(path: string) {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  function navigate(event: KeyboardEvent, index: number) {
+    const list = viewport.current!;
+    const row = visible[index];
+    const branch = branches.has(row.path);
+    let next = index;
+    switch (event.key) {
+      case 'Home': next = 0; break;
+      case 'End': next = visible.length - 1; break;
+      case 'ArrowUp': next--; break;
+      case 'ArrowDown': next++; break;
+      case 'ArrowRight':
+        if (branch && !searching && collapsed.has(row.path)) toggle(row.path);
+        else if (branch) next++;
+        break;
+      case 'ArrowLeft':
+        if (branch && !searching && !collapsed.has(row.path)) toggle(row.path);
+        else if (row.depth) {
+          while (next > 0 && visible[next].depth >= row.depth) next--;
+        }
+        break;
+      default: return;
+    }
+    event.preventDefault();
+    if (next < 0 || next >= visible.length || next === index) return;
+    const top = scrollToTopic(next, list.scrollTop, height);
+    if (top === list.scrollTop) {
+      focusRow(list, next);
+    } else {
+      pendingFocus.current = next;
+      list.scrollTop = top;
+      setScrollTop(list.scrollTop);
+    }
+  }
+
+  function renderRow(node: TopicRow, offset: number) {
+    const index = start + offset;
+    const branch = branches.has(node.path);
+    const expanded = searching || !collapsed.has(node.path);
+    const Icon = branch ? (expanded ? FolderOpen : Folder) : Hash;
+    const Chevron = expanded ? ChevronDown : ChevronRight;
+    const matches = !searching || node.path.toLowerCase().includes(query);
+    const messages = matches && Object.hasOwn(messageCounts, node.path) ? messageCounts[node.path] : 0;
+    const target = messages ? node.path : node.path + '/#';
+    const saved = savedTopics.has(target);
+    const toggleLabel = `${expanded ? 'Collapse' : 'Expand'} ${node.path || '/'}`;
+    return (
+      <li
+        key={node.path}
+        data-row={index}
+        aria-posinset={index + 1}
+        aria-setsize={visible.length}
+        onKeyDown={event => navigate(event, index)}
+        className={cn('group absolute inset-x-0 flex items-center rounded-md pr-1',
+          selectedTopic === node.path ? 'bg-(--accent-soft) text-(--accent)' : 'hover:bg-(--bg-tertiary)')}
+        style={{ top: index * TOPIC_ROW_HEIGHT, height: TOPIC_ROW_HEIGHT, paddingLeft: Math.min(node.depth, 6) * 12 }}
+      >
+        {branch ? (
+          <button
+            className="nx-icon h-8 w-5"
+            disabled={searching}
+            title={toggleLabel}
+            aria-label={toggleLabel}
+            aria-expanded={expanded}
+            onClick={() => toggle(node.path)}
+          >
+            <Chevron size={14} />
+          </button>
+        ) : <span className="w-5 shrink-0" />}
+        <button
+          data-select
+          className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
+          title={node.path || '/'}
+          disabled={!messages && searching}
+          aria-label={messages ? `View ${node.path}` : toggleLabel}
+          onClick={() => messages ? onSelectTopic(node.path) : toggle(node.path)}
+        >
+          <Icon size={15} className={cn('shrink-0', branch ? 'text-(--text-secondary)' : 'text-(--accent)')} />
+          <span className="truncate text-[13px]">{node.name || (node.depth ? '(empty)' : '/')}</span>
+        </button>
+        <button
+          onClick={() => onFavorite(target)}
+          className={cn('nx-icon size-7', saved ? 'text-(--accent)' : 'row-actions')}
+          aria-pressed={saved}
+          title={saved ? `Remove ${target} from favorites` : `Add ${target} to favorites`}
+        >
+          <Star size={13} fill={saved ? 'currentColor' : 'none'} />
+        </button>
+        <span className="pr-1 text-[11px] tabular-nums text-(--text-secondary)" title={messages ? 'Messages' : 'Topics'}>
+          {messages || node.topics}
+        </span>
+      </li>
+    );
+  }
 
   return (
-    <div className={cn(
-      "backdrop-blur-xl border rounded-2xl flex flex-col h-full overflow-hidden transition-all duration-300",
-      theme.overlay === 'transparent' ? 'bg-transparent' : themeClasses.cardBg,
-      themeClasses.border,
-      themeClasses.shadow,
-      isCollapsed && "opacity-50"
-    )}>
-      <div className={cn(
-        "p-4 border-b shrink-0 space-y-3",
-        themeClasses.border,
-        themeClasses.panelBg
-      )}>
-        <div className="flex items-center justify-between">
-          <h2 className={cn("text-sm font-semibold flex items-center gap-2", themeClasses.textPrimary)}>
-            <Folder className="w-4 h-4 text-purple-400" />
-            Topic Tree
-          </h2>
-          <div className="flex items-center gap-1">
-            {/* 一键展开/折叠按钮 */}
-            <button
-              onClick={() => {
-                const allKeys = Object.keys(tree.children).reduce((keys, key) => {
-                  const collectKeys = (node: TreeNode) => {
-                    if (node.hasChildren) {
-                      keys.push(node.fullPath);
-                      Object.values(node.children).forEach(collectKeys);
-                    }
-                  };
-                  collectKeys(tree.children[key]);
-                  return keys;
-                }, [] as string[]);
-                
-                const allExpanded = allKeys.every(key => expandedState.get(key));
-                const newState = new Map<string, boolean>();
-                allKeys.forEach(key => newState.set(key, !allExpanded));
-                setExpandedState(newState);
-              }}
-              className={cn(
-                "p-1.5 rounded-md transition-colors",
-                themeClasses.textSecondary,
-                "hover:text-cyan-400 hover:bg-cyan-500/10"
-              )}
-              title="Expand/Collapse All"
-            >
-              {Object.keys(tree.children).some(key => {
-                const hasAnyExpanded = (node: TreeNode): boolean => {
-                  if (!node.hasChildren) return false;
-                  if (expandedState.get(node.fullPath)) return true;
-                  return Object.values(node.children).some(hasAnyExpanded);
-                };
-                return hasAnyExpanded(tree.children[key]);
-              }) 
-                ? <ChevronDown className="w-4 h-4" /> 
-                : <ChevronRight className="w-4 h-4" />
-              }
-            </button>
-            
-            {onToggleCollapse && (
-              <button
-                onClick={onToggleCollapse}
-                className={cn(
-                  "p-1.5 rounded-md transition-colors",
-                  themeClasses.textSecondary,
-                  "hover:text-purple-400 hover:bg-purple-500/10"
-                )}
-                title={isCollapsed ? "Expand Topic Tree" : "Collapse Topic Tree"}
-              >
-                {isCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
-            <Search className={cn("h-3.5 w-3.5", themeClasses.textSecondary)} />
-          </div>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter topics..."
-            className={cn(
-              "block w-full pl-8 pr-3 py-1.5 border rounded-md leading-5 text-sm transition-colors focus:outline-none focus:ring-1 focus:ring-cyan-500 focus:border-cyan-500",
-              theme.overlay === 'transparent'
-                ? theme.mode === 'light'
-                  ? "bg-white/50 placeholder-slate-400 text-slate-900 border-slate-300"
-                  : "bg-slate-800/50 placeholder-slate-500 text-slate-100 border-slate-600"
-                : theme.mode === 'light' 
-                  ? "bg-white placeholder-slate-400 text-slate-900 border-slate-300" 
-                  : "bg-slate-800 placeholder-slate-500 text-slate-100 border-slate-600"
-            )}
-          />
+    <>
+      <header className="flex items-center gap-2 px-4 py-3">
+        <h2 className="text-sm font-semibold">Topic tree</h2>
+        <span className="nx-count">{total}</span>
+        <button
+          className="nx-icon -mr-1.5 ml-auto"
+          onClick={() => {
+            setCollapsed(allExpanded ? branches : new Set());
+            resetScroll();
+          }}
+          disabled={!branches.size || searching}
+          title={allExpanded ? 'Collapse all topics' : 'Expand all topics'}
+        >
+          {allExpanded ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
+        </button>
+      </header>
+      <SearchField label="Filter topics" value={search} onChange={value => { setSearch(value); resetScroll(); }} />
+      <div className="mt-2 flex min-h-0 flex-1 flex-col px-2 pb-3">
+        <button
+          className={cn('mb-1 flex w-full shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-[13px] font-medium',
+            !selectedTopic ? 'bg-(--accent-soft) text-(--accent)' : 'hover:bg-(--bg-tertiary)')}
+          onClick={() => onSelectTopic(null)}
+        >
+          <Layers size={15} /> All topics
+        </button>
+        <div ref={viewport} className="min-h-0 flex-1 overflow-y-auto" onScroll={event => setScrollTop(event.currentTarget.scrollTop)}>
+          {visible.length ? (
+            <ul className="relative" style={{ height: visible.length * TOPIC_ROW_HEIGHT }}>
+              {visible.slice(start, end).map(renderRow)}
+            </ul>
+          ) : (
+            <p className="py-5 text-center text-xs text-(--text-secondary)">{searching ? 'No matching topics' : 'No topics yet'}</p>
+          )}
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-2">
-        {Object.keys(tree.children).length === 0 ? (
-          <div className={cn("text-center text-xs py-8", themeClasses.textSecondary)}>
-            {searchQuery ? 'No matching topics' : 'No topics yet'}
-          </div>
-        ) : (
-          Object.values(tree.children)
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map(child => (
-            <TreeNodeView 
-              key={child.fullPath} 
-              node={child} 
-              selectedTopic={selectedTopic} 
-              onSelectTopic={onSelectTopic}
-              onAddToFavorites={onAddToFavorites}
-              isSearching={!!searchQuery}
-              autoExpand={autoExpand}
-              expandedState={expandedState}
-              setExpandedState={setExpandedState}
-            />
-          ))
-        )}
-      </div>
-    </div>
+    </>
   );
 }

@@ -1,7 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type WebContents } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import mqtt, { MqttClient, IClientOptions } from 'mqtt';
+import { openDesktopStorage } from './desktopStorage.js';
+import type { HistoryQuery } from './history.js';
+import type { LogQuery, StorageSettings } from './messageLog.js';
+import { openMqttClient, type ConnectionOptions, type MqttCommand } from './mqttClient.js';
 import fs from 'fs';
 import { inspect } from 'node:util';
 import electronUpdater from 'electron-updater';
@@ -58,20 +61,26 @@ const __dirname = path.dirname(__filename);
 
 // 开发模式下从 Vite 开发服务器加载，生产模式下加载构建后的文件
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+const localInstall = app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'mqtt-nexus-local.id'));
 
-// MQTT 客户端实例
-let mqttClient: MqttClient | null = null;
+// Each userData profile has a single owner of the JSONL append offsets and retention timer.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
 
-function sendToRenderer(sender: WebContents, channel: string, ...args: unknown[]) {
-  if (!sender.isDestroyed()) {
-    sender.send(channel, ...args);
-  }
-}
+let mqttSession: { id: string; owner: WebContents; connection: ReturnType<typeof openMqttClient> } | null = null;
+
+const storage = openDesktopStorage(app.getPath('userData'), () => { void mqttSession?.connection.flush(); });
+void storage.catch(error => console.error('[Storage]', error));
 
 function stopMqttClient() {
-  const client = mqttClient;
-  mqttClient = null;
-  client?.end(true);
+  mqttSession?.connection.close();
+  mqttSession = null;
 }
 
 type UpdateCheckResponse = {
@@ -133,6 +142,9 @@ function checkForUpdates(): Promise<UpdateCheckResponse> {
   }
 
   const checkPromise = (async (): Promise<UpdateCheckResponse> => {
+    if (localInstall) {
+      return { status: 'unavailable', message: 'Update this local build with task update:app in the project directory.' };
+    }
     if (!app.isPackaged) {
       return { status: 'unavailable', message: 'Update checks are available in packaged desktop builds.' };
     }
@@ -171,7 +183,7 @@ function checkForUpdates(): Promise<UpdateCheckResponse> {
 }
 
 function configureAutoUpdates() {
-  if (!app.isPackaged) {
+  if (!app.isPackaged || localInstall) {
     return;
   }
 
@@ -232,11 +244,6 @@ ipcMain.handle('app:check-for-updates', async () => {
 
 async function createWindow() {
   const preloadPath = path.join(__dirname, 'preload.js');
-  console.log('[Main] Preload path:', preloadPath);
-  console.log('[Main] __dirname:', __dirname);
-  console.log('[Main] preload.js exists:', fs.existsSync(preloadPath));
-  console.log('[Main] Full preload path check:', path.resolve(preloadPath));
-  
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -257,7 +264,13 @@ async function createWindow() {
 
   Menu.setApplicationMenu(null);
 
-  console.log('[Main] BrowserWindow created with preload:', preloadPath);
+  // A reload destroys the renderer without running React's effect cleanup.
+  win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument && mqttSession?.owner === win.webContents) {
+      stopMqttClient();
+      void storage.then(({ log }) => log.clear()).catch(error => console.error('[Storage]', error));
+    }
+  });
 
   // 设置内容安全策略 (CSP)
   win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
@@ -266,7 +279,7 @@ async function createWindow() {
         ...details.responseHeaders,
         'Content-Security-Policy': [
           "default-src 'self'",
-          "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+          isDev ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: https:",
           "font-src 'self' data:",
@@ -277,10 +290,6 @@ async function createWindow() {
     });
   });
 
-  // 始终加载本地构建的 HTML 文件，确保 preload 正常工作
-  // 开发模式下需要先运行 npm run build
-  win.loadFile(path.join(__dirname, '../dist/index.html'));
-
   // 加载页面：开发时使用 Vite 本地服务器，生产时加载构建输出
   if (isDev) {
     const devUrl = `http://localhost:${process.env.VITE_APP_DEFAULT_PORT || 3000}`;
@@ -290,23 +299,12 @@ async function createWindow() {
     await win.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
-  // 开发环境下自动打开开发者工具
-  if (isDev) {
-    // win.webContents.openDevTools({ mode: 'detach' });
-    
-    // 监听页面加载完成事件
-    win.webContents.on('did-finish-load', () => {
-      console.log('[Main] Page loaded, preload should be executed');
-    });
-    
-  }
-
-  win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+  win.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => {
     if (isDev) {
       console.log('[Renderer]', message);
     }
-    if (level === 3) {
-      appendMainLog('ERROR', [`[Renderer] ${message}`, `${sourceId}:${line}`]);
+    if (level === 'error') {
+      appendMainLog('ERROR', [`[Renderer] ${message}`, `${sourceId}:${lineNumber}`]);
     }
   });
 
@@ -327,104 +325,47 @@ async function createWindow() {
   });
 }
 
-// MQTT IPC 事件处理
-ipcMain.handle('mqtt:connect', async (event, url: string, options: IClientOptions) => {
+ipcMain.handle('storage:settings', async () => (await storage).api.settings());
+ipcMain.handle('storage:configure', async (_, value: StorageSettings) => (await storage).api.configure(value));
+ipcMain.handle('storage:read', async (_, query: LogQuery) => (await storage).api.read(query));
+ipcMain.handle('storage:history', async (_, query: HistoryQuery) => (await storage).api.history(query));
+ipcMain.handle('storage:topics', async (_, brokerId: string, search: string) =>
+  (await storage).api.historyTopics(brokerId, search));
+ipcMain.handle('storage:cancel-history', async () => (await storage).api.cancelHistory());
+ipcMain.handle('storage:clear', async () => (await storage).api.clear());
+ipcMain.handle('storage:open', async () => {
+  const { location } = await (await storage).api.settings();
+  const error = await shell.openPath(location);
+  if (error) throw new Error(error);
+});
+
+ipcMain.handle('mqtt:connect', async (event, id: string, url: string, options: ConnectionOptions) => {
+  const { log } = await storage;
+  stopMqttClient();
+  const owner = event.sender;
+  const connection = openMqttClient(url, options, message => {
+    if (message.type === 'error') console.error('[MQTT]', message.message);
+    if (!owner.isDestroyed()) owner.send('mqtt:event', id, message);
+  }, true, log);
+  mqttSession = { id, owner, connection };
+});
+
+ipcMain.handle('mqtt:execute', async (event, id: string, command: MqttCommand): Promise<string | null> => {
+  if (mqttSession?.id !== id || mqttSession?.owner !== event.sender) return 'MQTT session is no longer active';
   try {
-    // 如果已有连接，先断开
-    if (mqttClient) {
-      mqttClient.end();
-      mqttClient = null;
-    }
-
-    // 创建新的 MQTT 客户端（使用原生 TCP 或 WebSocket）
-    mqttClient = mqtt.connect(url, {
-      ...options,
-      protocolVersion: 4,
-      reconnectPeriod: 1000,
-    });
-
-    mqttClient.on('connect', () => {
-      sendToRenderer(event.sender, 'mqtt:connected');
-    });
-
-    mqttClient.on('error', (err) => {
-      console.error('[Main] MQTT Error:', err);
-      sendToRenderer(event.sender, 'mqtt:error', err.message);
-    });
-
-    mqttClient.on('close', () => {
-      sendToRenderer(event.sender, 'mqtt:disconnect');
-    });
-
-    mqttClient.on('message', (topic, message, packet) => {
-      sendToRenderer(event.sender, 'mqtt:message', topic, message.toString(), packet.qos);
-    });
-
-    return { success: true };
-  } catch (error: any) {
-    console.error('[Main] MQTT Connect failed:', error);
-    return { success: false, error: error.message };
+    await mqttSession.connection.execute(command);
+    return null;
+  } catch (error) {
+    // A broker refusal is an operation result. Keep the IPC stack out of the user-facing error.
+    return error instanceof Error ? error.message : 'MQTT operation failed';
   }
 });
 
-ipcMain.handle('mqtt:subscribe', async (_event, topic: string, qos: 0 | 1 | 2 = 0) => {
-  if (!mqttClient) {
-    return { success: false, error: 'Not connected' };
-  }
-
-  return new Promise((resolve) => {
-    mqttClient!.subscribe(topic, { qos: qos as 0 | 1 | 2 }, (err) => {
-      if (err) {
-        console.error('[Main] MQTT Subscribe error:', err);
-        resolve({ success: false, error: err.message });
-      } else {
-        resolve({ success: true });
-      }
-    });
-  });
-});
-
-ipcMain.handle('mqtt:unsubscribe', async (_event, topic: string) => {
-  if (!mqttClient) {
-    return { success: false, error: 'Not connected' };
-  }
-
-  return new Promise((resolve) => {
-    mqttClient!.unsubscribe(topic, (err) => {
-      if (err) {
-        console.error('[Main] MQTT Unsubscribe error:', err);
-        resolve({ success: false, error: err.message });
-      } else {
-        resolve({ success: true });
-      }
-    });
-  });
-});
-
-ipcMain.handle('mqtt:publish', async (_event, topic: string, message: string, qos: 0 | 1 | 2 = 0) => {
-  const client = mqttClient;
-  if (!client?.connected) {
-    return { success: false, error: 'Not connected' };
-  }
-
-  return new Promise((resolve) => {
-    client.publish(topic, message, { qos: qos as 0 | 1 | 2 }, (err) => {
-      if (err) {
-        console.error('[Main] MQTT Publish error:', err);
-        resolve({ success: false, error: err.message });
-      } else {
-        resolve({ success: true });
-      }
-    });
-  });
-});
-
-ipcMain.handle('mqtt:disconnect', async () => {
-  if (mqttClient) {
-    mqttClient.end();
-    mqttClient = null;
-  }
-  return { success: true };
+ipcMain.handle('mqtt:disconnect', async (event, id: string) => {
+  const { log } = await storage;
+  if (mqttSession?.id !== id || mqttSession?.owner !== event.sender) return;
+  stopMqttClient();
+  await log.close();
 });
 
 app.whenReady().then(() => {
@@ -438,7 +379,19 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('before-quit', stopMqttClient);
+let drained = false;
+let quitting = false;
+app.on('before-quit', event => {
+  if (drained) return;
+  event.preventDefault();
+  if (quitting) return;
+  quitting = true;
+  stopMqttClient();
+  void storage.then(store => store.close()).catch(error => console.error('[Storage]', error)).finally(() => {
+    drained = true;
+    app.quit();
+  });
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

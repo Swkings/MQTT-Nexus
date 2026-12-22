@@ -1,248 +1,289 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, Hash, Radio, Send } from 'lucide-react';
-import { MqttMessage } from '../hooks/useMqtt';
-import { useTheme } from '../contexts/ThemeContext';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { AlertCircle, CheckCircle2, ChevronDown, Send } from 'lucide-react';
+import type { BrokerSession } from '../hooks/useBrokerSession';
+import type { Notice } from '../hooks/useConfig';
+import { isValidPublishTopic, publishTopics, scrollToTopic, TOPIC_ROW_HEIGHT, topicWindow } from '../lib/topics';
 import { cn } from '../lib/utils';
 import { TopicView } from './TopicView';
 
-type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
-type TopicMode = 'existing' | 'custom';
-
-interface PublishPanelProps {
-  status: ConnectionStatus;
-  topics: string[];
-  messages: MqttMessage[];
-  selectedTopic: string | null;
-  onClear: () => void;
-  onPublish: (topic: string, message: string, qos: 0 | 1 | 2) => Promise<void>;
+export interface PublishTarget {
+  custom: boolean;
+  draft: string;
+  existing: string;
 }
 
-export function PublishPanel({ status, topics, messages, selectedTopic, onClear, onPublish }: PublishPanelProps) {
-  const { theme, themeClasses } = useTheme();
-  const [topicMode, setTopicMode] = useState<TopicMode>(() => topics.length > 0 ? 'existing' : 'custom');
-  const [existingTopic, setExistingTopic] = useState(() => selectedTopic && topics.includes(selectedTopic) ? selectedTopic : topics[0] || '');
-  const [customTopic, setCustomTopic] = useState('');
-  const [message, setMessage] = useState('{\n  "message": "Hello MQTT"\n}');
-  const [qos, setQos] = useState<0 | 1 | 2>(0);
-  const [isPublishing, setIsPublishing] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+interface PublishProps {
+  session: BrokerSession;
+  visible: boolean;
+  target: PublishTarget;
+  onTarget: (target: PublishTarget) => void;
+}
 
-  useEffect(() => {
-    if (selectedTopic && topics.includes(selectedTopic)) {
-      setExistingTopic(selectedTopic);
+const OPTION_HEIGHT = TOPIC_ROW_HEIGHT * 5;
+
+// Keep the committed destination visible while searching. Typing, scrolling
+// and newly discovered topics must never change where Publish will send.
+function TopicOptions({ id, options, value, onClose }: {
+  id: string;
+  options: string[];
+  value: string;
+  onClose: (topic?: string) => void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [query, setQuery] = useState('');
+  const [cursor, setCursor] = useState(value);
+  const [scrollTop, setScrollTop] = useState(0);
+  const matches = useMemo(() => {
+    const term = query.toLowerCase();
+    return term ? options.filter(topic => topic.toLowerCase().includes(term)) : options;
+  }, [options, query]);
+  const index = useMemo(() => Math.max(0, matches.indexOf(cursor)), [matches, cursor]);
+  const { start, end } = topicWindow(matches.length, scrollTop, OPTION_HEIGHT);
+
+  useLayoutEffect(() => {
+    const element = list.current!;
+    element.scrollTop = scrollToTopic(index, element.scrollTop, OPTION_HEIGHT);
+    setScrollTop(element.scrollTop);
+  }, [index, query]);
+
+  function navigate(event: KeyboardEvent) {
+    if (event.nativeEvent.isComposing) return;
+    switch (event.key) {
+      case 'Escape': onClose(); break;
+      case 'Enter': if (matches[index]) onClose(matches[index]); break;
+      case 'ArrowUp': if (index > 0) setCursor(matches[index - 1]); break;
+      case 'ArrowDown': if (index + 1 < matches.length) setCursor(matches[index + 1]); break;
+      default: return;
     }
-  }, [selectedTopic, topics]);
-
-  useEffect(() => {
-    if (topics.length > 0 && !topics.includes(existingTopic)) {
-      setExistingTopic(topics[0]);
-    } else if (topics.length === 0 && topicMode === 'existing') {
-      setTopicMode('custom');
-    }
-  }, [topics, existingTopic, topicMode]);
-
-  const targetTopic = useMemo(
-    () => (topicMode === 'existing' ? existingTopic : customTopic).trim(),
-    [topicMode, existingTopic, customTopic]
-  );
-  const isConnected = status === 'connected';
-  const topicIsValid = targetTopic.length > 0 && !targetTopic.includes('#') && !targetTopic.includes('+');
-  const previewTopic = topicIsValid ? targetTopic : null;
-
-  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setFeedback(null);
-
-    if (!isConnected) {
-      setFeedback({ type: 'error', message: 'Connect to a broker before publishing.' });
-      return;
-    }
-    if (!topicIsValid) {
-      setFeedback({ type: 'error', message: 'Enter a topic without + or # wildcard characters.' });
-      return;
-    }
-
-    setIsPublishing(true);
-    try {
-      await onPublish(targetTopic, message, qos);
-      setFeedback({
-        type: 'success',
-        message: qos === 0
-          ? `Message sent to ${targetTopic}. QoS 0 has no broker delivery acknowledgment.`
-          : `Broker acknowledged the message on ${targetTopic}.`
-      });
-    } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Failed to publish message.'
-      });
-    } finally {
-      setIsPublishing(false);
-    }
-  };
-
-  const inputClasses = cn(
-    "w-full border rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500 disabled:opacity-50",
-    theme.mode === 'light'
-      ? "bg-white text-slate-800 border-slate-300 placeholder-slate-400"
-      : "bg-slate-950/60 text-slate-200 border-slate-700 placeholder-slate-500"
-  );
+    event.stopPropagation();
+  }
 
   return (
-    <div className="h-full min-h-0 grid grid-cols-[minmax(0,1fr)_minmax(380px,42%)] gap-2 overflow-hidden">
-      <section className="h-full min-h-0 min-w-0 overflow-hidden">
-        <TopicView topic={previewTopic} messages={messages} onClear={onClear} />
-      </section>
+    <div className="absolute inset-x-0 top-full z-10 mt-1 rounded-lg border border-(--border-strong) bg-(--bg-primary) p-1.5 shadow-lg" onKeyDown={navigate}>
+      <input
+        type="search"
+        role="combobox"
+        aria-label="Search existing topics"
+        aria-controls={id}
+        aria-expanded="true"
+        aria-autocomplete="list"
+        aria-activedescendant={index >= start && index < end ? `${id}-${index}` : undefined}
+        placeholder="Search existing topics"
+        className="nx-input w-full"
+        autoFocus
+        value={query}
+        onChange={event => { setQuery(event.target.value); setCursor(''); }}
+      />
+      <ul
+        id={id}
+        role="listbox"
+        aria-label="Existing topics"
+        ref={list}
+        className="relative mt-1 overflow-y-auto"
+        style={{ maxHeight: OPTION_HEIGHT }}
+        onScroll={event => setScrollTop(event.currentTarget.scrollTop)}
+      >
+        <li role="presentation" style={{ height: matches.length * TOPIC_ROW_HEIGHT }} />
+        {matches.slice(start, end).map((topic, offset) => {
+          const row = start + offset;
+          return (
+            <li
+              key={topic}
+              id={`${id}-${row}`}
+              role="option"
+              aria-selected={row === index}
+              aria-posinset={row + 1}
+              aria-setsize={matches.length}
+              title={topic}
+              className="absolute inset-x-0 cursor-pointer truncate rounded-md px-2 py-2 font-mono text-[13px] whitespace-pre hover:bg-(--bg-tertiary) aria-selected:bg-(--accent-soft) aria-selected:text-(--accent)"
+              style={{ top: row * TOPIC_ROW_HEIGHT, height: TOPIC_ROW_HEIGHT }}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => onClose(topic)}
+            >{topic}</li>
+          );
+        })}
+      </ul>
+      {!matches.length && <p className="p-2 text-xs text-(--text-secondary)">No matching topics</p>}
+    </div>
+  );
+}
 
-      <aside className={cn(
-        "h-full min-h-0 flex flex-col overflow-hidden border rounded-2xl",
-        themeClasses.cardBg,
-        themeClasses.border,
-        themeClasses.shadow
-      )}>
-        <header className={cn("shrink-0 p-4 border-b", themeClasses.border, themeClasses.panelBg)}>
-          <div className="flex items-start justify-between gap-3">
+const ExistingTopic = memo(function ExistingTopic({ target, onTarget, options }: Pick<PublishProps, 'target' | 'onTarget'> & { options: string[] }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  if (options.length <= 100) {
+    return (
+      <select
+        id="publish-topic"
+        className="nx-input w-full font-mono"
+        value={target.existing}
+        onChange={event => onTarget({ ...target, existing: event.target.value })}
+      >
+        {options.map(option => <option key={option} value={option}>{option}</option>)}
+      </select>
+    );
+  }
+  return (
+    <div className="relative" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
+      <button
+        id="publish-topic"
+        type="button"
+        ref={trigger}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-controls={open ? id : undefined}
+        title={target.existing}
+        className="nx-input flex w-full items-center justify-between gap-2 font-mono"
+        onClick={() => setOpen(!open)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span className="truncate whitespace-pre">{target.existing}</span>
+        <ChevronDown size={15} className="shrink-0" />
+      </button>
+      {open && (
+        <TopicOptions id={id} options={options} value={target.existing} onClose={topic => {
+          if (topic) onTarget({ ...target, existing: topic });
+          setOpen(false);
+          trigger.current?.focus();
+        }} />
+      )}
+    </div>
+  );
+});
+
+export function PublishPanel({ session, visible, target, onTarget }: PublishProps) {
+  const { connected, messages, topicNames, subscriptions, active, clearMessages, publishMessage } = session;
+  const { custom, draft, existing } = target;
+  const [payload, setPayload] = useState('{\n  "message": "Hello MQTT"\n}');
+  const [qos, setQos] = useState<0 | 1 | 2>(0);
+  const [sending, setSending] = useState(false);
+  const [feedback, setFeedback] = useState<Notice | null>(null);
+
+  const available = useMemo(() => visible ? publishTopics(topicNames, active?.favoriteTopics ?? [], subscriptions) : [],
+    [visible, topicNames, active?.favoriteTopics, subscriptions]);
+  const options = useMemo(() => existing && isValidPublishTopic(existing) && !available.includes(existing)
+    ? [existing, ...available] : available, [available, existing]);
+  const bytes = useMemo(() => new TextEncoder().encode(payload).length, [payload]);
+  useEffect(() => setFeedback(null), [target]);
+
+  if (!visible) return null;
+  const topic = custom ? draft : existing;
+  const valid = isValidPublishTopic(topic);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!valid || !connected || sending) return;
+    setFeedback(null);
+    setSending(true);
+    try {
+      await publishMessage(topic, payload, qos);
+      setFeedback({
+        type: 'success',
+        message: qos === 0 ? `Sent to ${topic}. QoS 0 has no acknowledgement.` : `Broker acknowledged the message on ${topic}.`,
+      });
+    } catch (error) {
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Failed to publish message.' });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="@container/publish h-full">
+      <div className="flex h-full min-h-0 flex-col overflow-auto @[760px]/publish:flex-row">
+        <form
+          onSubmit={submit}
+          onChange={() => setFeedback(null)}
+          className="flex min-h-[368px] shrink-0 flex-col border-b bg-(--bg-secondary) @[760px]/publish:order-last @[760px]/publish:h-full @[760px]/publish:min-h-0 @[760px]/publish:w-[40%] @[760px]/publish:min-w-[340px] @[760px]/publish:border-b-0 @[760px]/publish:border-l"
+        >
+          <h2 className="flex h-[49px] shrink-0 items-center gap-2 border-b px-4 text-sm font-semibold">
+            <Send size={15} className="text-(--accent)" /> Publish message
+          </h2>
+          <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
             <div>
-              <h2 className={cn("text-lg font-bold flex items-center gap-2.5", themeClasses.textPrimary)}>
-                <span className={cn("p-1.5 rounded-lg", theme.mode === 'light' ? "bg-purple-100 text-purple-700" : "bg-purple-500/15 text-purple-300")}>
-                  <Send className="w-4 h-4" />
-                </span>
-                Publish Message
-              </h2>
-              <p className={cn("mt-1.5 text-xs", themeClasses.textSecondary)}>
-                The live data view follows the target topic.
-              </p>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label className="text-[13px] font-medium" htmlFor="publish-topic">Topic</label>
+                <div className="flex rounded-lg bg-(--bg-tertiary) p-0.5">
+                  {['Existing', 'Custom'].map((name, index) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => onTarget({ ...target, custom: index === 1, existing: existing || options[0] || '' })}
+                      disabled={index === 0 && !options.length}
+                      aria-pressed={custom === (index === 1)}
+                      className="rounded-md px-2.5 py-1 text-xs font-medium text-(--text-secondary) aria-pressed:bg-(--input) aria-pressed:text-(--text-primary) aria-pressed:shadow-xs disabled:opacity-50"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {custom ? (
+                <input
+                  id="publish-topic"
+                  className="nx-input w-full font-mono"
+                  placeholder="devices/device-1/command"
+                  value={draft}
+                  onChange={event => onTarget({ ...target, draft: event.target.value })}
+                  spellCheck={false}
+                />
+              ) : (
+                <ExistingTopic target={target} onTarget={onTarget} options={options} />
+              )}
+              {topic && !valid && <p role="alert" className="mt-1.5 text-xs text-(--danger)">Enter a valid topic without + or #.</p>}
             </div>
-            <div className={cn(
-              "shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium",
-              isConnected
-                ? theme.mode === 'light' ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                : theme.mode === 'light' ? "bg-slate-100 border-slate-300 text-slate-600" : "bg-slate-800 border-slate-700 text-slate-400"
-            )}>
-              <Radio className="w-3 h-3" />
-              {isConnected ? 'Connected' : 'Disconnected'}
+            <label className="flex min-h-32 flex-1 flex-col gap-2 text-[13px] font-medium" htmlFor="publish-message">
+              <span className="flex items-center justify-between">
+                Message payload
+                <span className="font-mono text-[11px] text-(--text-secondary)">{bytes} bytes</span>
+              </span>
+              <textarea
+                id="publish-message"
+                className="nx-input min-h-24 flex-1 resize-none font-mono font-normal leading-6"
+                spellCheck={false}
+                value={payload}
+                onChange={event => setPayload(event.target.value)}
+                placeholder="Enter message payload"
+              />
+            </label>
+            {!connected && <p className="text-xs text-(--text-secondary)">Connect to a broker to publish.</p>}
+            {feedback && (
+              <p role="status" className={cn('flex gap-2 text-xs leading-5 wrap-anywhere',
+                feedback.type === 'error' ? 'text-(--danger)' : 'text-(--success)')}>
+                {feedback.type === 'error' ? <AlertCircle size={15} className="mt-0.5 shrink-0" /> : <CheckCircle2 size={15} className="mt-0.5 shrink-0" />}
+                {feedback.message}
+              </p>
+            )}
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Publish QoS"
+                className="nx-input h-9 min-w-0 flex-1 py-0 text-xs"
+                value={qos}
+                onChange={event => setQos(Number(event.target.value) as 0 | 1 | 2)}
+              >
+                <option value={0}>QoS 0 · At most once</option>
+                <option value={1}>QoS 1 · At least once</option>
+                <option value={2}>QoS 2 · Exactly once</option>
+              </select>
+              <button type="submit" className="nx-primary" disabled={!connected || !valid || sending}>
+                <Send size={15} /> {sending ? 'Publishing…' : 'Publish'}
+              </button>
             </div>
           </div>
-        </header>
-
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col gap-4 p-4 overflow-y-auto custom-scrollbar">
-          <section className="shrink-0">
-            <div className="flex items-center justify-between gap-3 mb-2.5">
-              <label className={cn("text-sm font-semibold flex items-center gap-2", themeClasses.textPrimary)}>
-                <Hash className="w-4 h-4 text-purple-400" />
-                Topic
-              </label>
-              <div className={cn("flex p-1 rounded-lg border", themeClasses.border, themeClasses.bgTertiary)}>
-                <button
-                  type="button"
-                  onClick={() => { setTopicMode('existing'); setFeedback(null); }}
-                  disabled={topics.length === 0}
-                  className={cn(
-                    "px-2.5 py-1 rounded-md text-xs font-medium transition-colors disabled:opacity-40",
-                    topicMode === 'existing'
-                      ? "bg-purple-500 text-white"
-                      : cn(themeClasses.textSecondary, theme.mode === 'light' ? "hover:bg-slate-200" : "hover:bg-slate-700")
-                  )}
-                >
-                  Existing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setTopicMode('custom'); setFeedback(null); }}
-                  className={cn(
-                    "px-2.5 py-1 rounded-md text-xs font-medium transition-colors",
-                    topicMode === 'custom'
-                      ? "bg-purple-500 text-white"
-                      : cn(themeClasses.textSecondary, theme.mode === 'light' ? "hover:bg-slate-200" : "hover:bg-slate-700")
-                  )}
-                >
-                  Custom
-                </button>
-              </div>
-            </div>
-
-            {topicMode === 'existing' ? (
-              <select
-                value={existingTopic}
-                onChange={(event) => { setExistingTopic(event.target.value); setFeedback(null); }}
-                className={inputClasses}
-                aria-label="Existing topic"
-              >
-                {topics.map(topic => <option key={topic} value={topic}>{topic}</option>)}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={customTopic}
-                onChange={(event) => { setCustomTopic(event.target.value); setFeedback(null); }}
-                className={inputClasses}
-                placeholder="devices/device-1/command"
-                aria-label="Custom topic"
-              />
-            )}
-            <p className={cn("mt-1.5 text-[11px]", themeClasses.textSecondary)}>
-              Publish topics cannot contain <code>+</code> or <code>#</code> wildcards.
-            </p>
-          </section>
-
-          <section className="flex-1 min-h-[240px] flex flex-col">
-            <div className="shrink-0 flex items-center justify-between gap-4 mb-2.5">
-              <label htmlFor="publish-message" className={cn("text-sm font-semibold", themeClasses.textPrimary)}>
-                Message payload
-              </label>
-              <span className={cn("text-xs font-mono", themeClasses.textSecondary)}>{message.length} chars</span>
-            </div>
-            <textarea
-              id="publish-message"
-              value={message}
-              onChange={(event) => { setMessage(event.target.value); setFeedback(null); }}
-              className={cn(inputClasses, "flex-1 min-h-0 resize-none font-mono leading-6")}
-              spellCheck={false}
-              placeholder="Enter message payload"
-            />
-          </section>
-
-          {feedback && (
-            <div className={cn(
-              "shrink-0 flex items-start gap-2.5 px-3 py-2.5 rounded-xl border text-xs",
-              feedback.type === 'success'
-                ? theme.mode === 'light' ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                : theme.mode === 'light' ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-rose-500/10 border-rose-500/30 text-rose-300"
-            )} role="status">
-              {feedback.type === 'success'
-                ? <CheckCircle2 className="w-4 h-4 shrink-0" />
-                : <AlertCircle className="w-4 h-4 shrink-0" />}
-              {feedback.message}
-            </div>
-          )}
-
-          <footer className={cn("shrink-0 flex items-end gap-3 pt-3 border-t", themeClasses.border)}>
-            <div className="w-44">
-              <label htmlFor="publish-qos" className={cn("block text-xs font-semibold mb-1.5", themeClasses.textPrimary)}>
-                QoS
-              </label>
-              <select
-                id="publish-qos"
-                value={qos}
-                onChange={(event) => setQos(Number(event.target.value) as 0 | 1 | 2)}
-                className={inputClasses}
-              >
-                <option value={0}>0 — At most once</option>
-                <option value={1}>1 — At least once</option>
-                <option value={2}>2 — Exactly once</option>
-              </select>
-            </div>
-            <button
-              type="submit"
-              disabled={!isConnected || !topicIsValid || isPublishing}
-              className="ml-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-600 text-white text-sm font-semibold shadow-lg shadow-purple-500/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Send className="w-4 h-4" />
-              {isPublishing ? 'Publishing…' : 'Publish'}
-            </button>
-          </footer>
         </form>
-      </aside>
+        <section className="min-h-[315px] min-w-0 flex-1 @[760px]/publish:min-h-0" aria-label="Message preview">
+          <TopicView topic={valid ? topic : null} messages={messages} onClear={clearMessages} />
+        </section>
+      </div>
     </div>
   );
 }

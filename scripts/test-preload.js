@@ -1,79 +1,66 @@
 #!/usr/bin/env node
 
-/**
- * 测试 Electron preload 加载
- */
-
+// Exercise the built renderer and the actual preload, without touching the user's
+// saved brokers or connecting to any MQTT server.
 import { app, BrowserWindow } from 'electron';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const root = fileURLToPath(new URL('../', import.meta.url));
+app.setPath('userData', mkdtempSync(join(tmpdir(), 'mqtt-nexus-ui-')));
+app.disableHardwareAcceleration();
 
-console.log('Testing Electron preload...\n');
-console.log('__dirname:', __dirname);
-console.log('preload.js path:', path.join(__dirname, '..', 'dist-electron', 'preload.js'));
-
-let win;
-
-app.whenReady().then(() => {
-  console.log('\nCreating BrowserWindow...\n');
-  
-  win = new BrowserWindow({
-    width: 800,
-    height: 600,
+async function verify() {
+  await app.whenReady();
+  const win = new BrowserWindow({
+    show: false,
+    width: 1200,
+    height: 780,
     webPreferences: {
-      preload: path.join(__dirname, '..', 'dist-electron', 'preload.js'),
-      nodeIntegration: true,
-      contextIsolation: false,
+      preload: join(root, 'dist-electron/preload.js'),
+      partition: 'mqtt-nexus-test',
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: false,
     },
   });
+  await win.loadFile(join(root, 'dist/index.html'));
+  const inspect = callback => win.webContents.executeJavaScript(`(${callback})()`);
 
-  console.log('BrowserWindow created');
-  console.log('webPreferences:', win.webContents.getWebPreferences());
-  console.log('');
-  
-  // 加载一个简单的测试页面
-  win.loadURL('data:text/html,<h1>Preload Test</h1><script>console.log("electronAPI:", window.electronAPI);</script>');
-  
-  // 监听控制台输出
-  win.webContents.on('console-message', (event, level, message, line, sourceId) => {
-    console.log('[Renderer Console]', message);
-    
-    if (message.includes('electronAPI')) {
-      console.log('\n✅ Preload test complete!');
-      setTimeout(() => {
-        app.quit();
-      }, 1000);
-    }
+  assert.deepEqual(await inspect(() => Object.keys(window.electronAPI.mqtt).sort()),
+    ['connect', 'disconnect', 'execute', 'onEvent']);
+  assert.deepEqual(await inspect(() => Object.keys(window.electronAPI.storage).sort()),
+    ['cancelHistory', 'clear', 'configure', 'history', 'historyTopics', 'openFolder', 'read', 'settings']);
+  const colors = await inspect(async () => {
+    const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const collect = () => ['body', '#brokers', 'header', 'input[type="search"]'].map(selector =>
+      getComputedStyle(document.querySelector(selector)).backgroundColor);
+    await paint();
+    const dark = collect();
+    document.querySelector('[aria-label="Switch to light mode"]').click();
+    await paint();
+    return { dark, light: collect(), stored: JSON.parse(localStorage.getItem('mqtt_nexus_theme')) };
   });
-  
-  // 监听 IPC 消息
-  win.webContents.on('did-finish-load', () => {
-    console.log('Page loaded');
-    
-    // 直接执行测试
-    win.webContents.executeJavaScript(`
-      (function() {
-        console.log('window.electronAPI:', window.electronAPI);
-        console.log('typeof electronAPI:', typeof window.electronAPI);
-        if (window.electronAPI && window.electronAPI.mqtt) {
-          console.log('✅ MQTT API available');
-          return true;
-        } else {
-          console.log('❌ MQTT API NOT available');
-          return false;
-        }
-      })()
-    `).then(result => {
-      console.log('Test result:', result);
-    }).catch(err => {
-      console.error('Test error:', err);
-    });
-  });
-});
+  assert.deepEqual(colors.stored, { mode: 'light', overlay: 'opaque' });
+  for (const [index, dark] of colors.dark.entries()) assert.notEqual(dark, colors.light[index]);
 
-app.on('window-all-closed', () => {
-  app.quit();
+  await win.loadFile(join(root, 'dist/index.html'));
+  assert.equal(await inspect(() => document.documentElement.classList.contains('theme-light')), true);
+  assert.equal(await inspect(() => document.querySelector('header').textContent.includes('MQTT Nexus')), false);
+  console.log('Passed preload, theme colors, reload persistence and compact toolbar checks.');
+}
+
+const timeout = setTimeout(() => {
+  console.error('Timed out waiting for the built renderer.');
+  app.exit(1);
+}, 15_000);
+verify().then(() => {
+  clearTimeout(timeout);
+  app.exit(0);
+}, error => {
+  console.error(error);
+  app.exit(1);
 });

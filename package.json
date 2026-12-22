@@ -1,7 +1,7 @@
 {
   "name": "mqtt-nexus",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "MQTT Nexus - MQTT Desktop Client",
   "author": {
     "name": "MQTT Nexus Team",
@@ -21,7 +21,8 @@
     "electron:build:win": "npm run electron:build -- -w",
     "electron:build:mac": "npm run electron:build -- -m",
     "electron:build:linux": "npm run electron:build -- -l --config.productName=MQTT-Nexus --config.linux.desktop.Name='MQTT Nexus'",
-    "release:upload": "node scripts/publish-release.js"
+    "release:upload": "node scripts/publish-release.js",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",
@@ -29,13 +30,11 @@
     "@types/react-syntax-highlighter": "^15.5.13",
     "@vitejs/plugin-react": "^5.0.4",
     "clsx": "^2.1.1",
-    "date-fns": "^4.1.0",
     "diff": "^8.0.3",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.8.11",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "mqtt": "^5.15.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

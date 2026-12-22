@@ -1,5 +1,3 @@
-import { IClientOptions } from 'mqtt';
-
 export interface BrokerConfig {
   id: string;
   name: string;

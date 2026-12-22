@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat&logo=typescript)](https://www.typescriptlang.org/)
 [![MQTT](https://img.shields.io/badge/MQTT-All_Protocols-CC0000?style=flat&logo=mqtt)](https://mqtt.org/)
 
-**Cross-platform MQTT client with AI capabilities**
+**Cross-platform MQTT client for inspecting, comparing and publishing messages**
 
 [Features](#features) • [Quick Start](#quick-start) • [Protocols](#protocol-support) • [Documentation](#documentation)
 
@@ -26,11 +26,42 @@
 
 > **Note**: Browser environment only supports `ws://` and `wss://`. For full MQTT protocol support, use the Electron desktop app.
 
+### Workspace
+
+- Use the two buttons at the top left to show or hide **Brokers** and **Topic tree**. On smaller screens, the panels open over the workspace.
+- **Subscriptions** shows confirmed filters and favorites. Use the checkbox to subscribe or unsubscribe. A star saves a favorite and subscribes when connected. Removing the star keeps the subscription active.
+- **All topics** shows messages from all subscriptions. Select a topic to compare payloads, filter JSON fields, monitor charts or generate data structures. Pausing the **Recent** panel keeps the latest message and charts live.
+- **Publish** keeps the draft when switching tabs on the same broker. It subscribes to the target before sending if no active filter covers it. Switching brokers clears the draft and the live view.
+
+### Message storage
+
+Open [**Message storage**](docs/fig/storage.png) using the drive icon at the bottom of the Brokers sidebar. Incoming messages go to plain-text JSONL files. Desktop users can choose **Open folder** to inspect them under the application's `userData/messages` directory. The web app uses the browser's origin-private file system (`mqtt-nexus-messages`) in a dedicated worker. It requires HTTPS or localhost and browser support for OPFS and Web Locks.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| File size | 1 MiB | Counts UTF-8 bytes of complete JSON lines including the newline. Adjustable from 1 to 1024 MiB. |
+| Minimum messages | 500 | Each topic rotates independently once **both** thresholds are met. The minimum can be increased. |
+| Retention | 7 days | Expired files are removed on startup, hourly and after settings changes. Choose 1–3650 days or turn off automatic deletion. |
+
+The size is a threshold. At 4 KiB per line, a file reaches 1 MiB at 256 messages and closes after 500 messages, at about 1.95 MiB. Small messages can exceed 500 lines per file. An unfinished file can contain fewer lines and is eligible for continued writing after a restart. Expiration uses the last write time, even for unfinished files.
+
+For topic `factory/line/temperature` and broker ID `local`, the relative path is `b-local/factory/line/temperature/messages-<time>-<uuid>.jsonl`. Directory names escape unsafe characters, uppercase letters and empty levels to prevent collisions. Very long levels or suffixes use a digest. Each record retains the original topic, broker ID, receive timestamp in milliseconds, QoS and payload. Payloads that are invalid UTF-8 carry `"encoding":"base64"`. Treat the files as sensitive. Clearing browser site data also removes browser logs.
+
+The live view indexes up to 50,000 recent file offsets, with up to 1,000 per topic and a 4 MiB budget for topic names. **Live rows per topic** controls the display. **All topics** shows at most 500 recent records. Each view reads up to 2 MiB at a time or a single larger record. Live search and charts work on this window. **Clear messages** resets the live view. Earlier sessions remain available in their files until expiration.
+
+### Search saved messages
+
+Open [**History**](docs/fig/history.png) with or without a broker connection. Choose a saved broker, select a topic from disk or enter its exact name, and choose **Search**. A selected live topic is filled in automatically. The **From** and **To** fields use local time, include the entire final second, and can be left open. Wildcards are only supported for subscriptions.
+
+The arrows page through the most recently written files first, reading each file backwards. Concurrent browser tabs may write overlapping files, so timestamps can overlap at file boundaries. A search freezes the current file lengths. Search again to see messages received since then.
+
+Choose 10, 20, 50 or 100 records per page. The display budget is 2 MiB or one larger record. A query keeps the current page and byte offsets for navigation. It reads the selected topic in 64 KiB blocks. When the full time range of a completed file is known, the last message includes `"segmentTime":[minMs,maxMs]`. Searches can skip that file by reading just its tail. Older files without this field remain searchable. You can cancel a long search. If a file expires during pagination, rerun the search.
+
 ## 🖼️ Screenshots
 
 <div align="center">
 	<img src="docs/fig/dashboard.png" alt="MQTT Nexus dashboard with brokers, topic tree, and messages" width="32%">
-	<img src="docs/fig/dataview.png" alt="MQTT message data view with structured JSON" width="32%">
+	<img src="docs/fig/dataview.png" alt="MQTT JSON payload and two live field charts" width="32%">
 	<img src="docs/fig/publish.png" alt="MQTT publish message panel" width="32%">
 </div>
 
@@ -93,6 +124,19 @@ chmod +x scripts/install.sh
 scripts\install.bat
 ```
 
+#### Install or update the current checkout
+
+With [Task](https://taskfile.dev/) installed, close the local app and run one of these commands from the repository root.
+
+```bash
+task install:app
+task update:app
+```
+
+Both commands build the current working tree and replace the user-level app managed by this task. They leave broker settings, message files and system packages in place. Linux uses `$XDG_DATA_HOME/mqtt-nexus/app` (default `~/.local/share/mqtt-nexus/app`), macOS uses `~/Applications/MQTT Nexus.app`, and Windows uses `%LOCALAPPDATA%\Programs\mqtt-nexus-local`. Launch from the applications menu on Linux, Applications on macOS or the Start menu on Windows.
+
+Local builds use `task update:app` for updates. Launching the desktop app again focuses the existing window for that user profile.
+
 #### Manual Installation
 
 ```bash
@@ -124,6 +168,16 @@ npm run dev
 ```
 
 Then visit http://localhost:3000
+
+### Checks
+
+Run the unit tests with Node 18.19+ or a recent LTS release. The Electron check uses an isolated profile and a hidden desktop window.
+
+```bash
+npm run lint
+npm test
+bash scripts/verify-theme.sh
+```
 
 ---
 
