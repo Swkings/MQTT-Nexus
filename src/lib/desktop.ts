@@ -6,17 +6,30 @@ interface InitialState {
   preferences: Record<string, string>;
 }
 
-interface Update {
-  status: 'current' | 'manual' | 'unavailable';
+export interface Update {
+  status: 'current' | 'available' | 'unavailable' | 'installed';
+  current: string;
   version?: string;
+  size?: number;
   message?: string;
+}
+
+export interface UpdateProgress {
+  phase: 'downloading' | 'verifying' | 'installing';
+  received: number;
+  total: number;
+}
+
+interface DesktopEvents {
+  'mqtt:event': { id: string; event: MqttEvent };
+  'update:progress': UpdateProgress;
 }
 
 // Wails serves the runtime matching the Go binary at /wails/runtime.js.
 interface WailsRuntime {
   Call: { ByName<T>(method: string, ...args: unknown[]): Promise<T> };
   Events: {
-    On(name: 'mqtt:event', listener: (event: { data: { id: string; event: MqttEvent } }) => void): () => void;
+    On<K extends keyof DesktopEvents>(name: K, listener: (event: { data: DesktopEvents[K] }) => void): () => void;
   };
 }
 
@@ -74,6 +87,14 @@ export function createDesktop(loadRuntime: () => Promise<WailsRuntime>) {
       return result;
     },
     checkForUpdates: () => call<Update>('CheckForUpdates'),
+    async installUpdate(version: string, progress: (data: UpdateProgress) => void) {
+      const off = runtime.Events.On('update:progress', ({ data }) => progress(data));
+      try {
+        await call<void>('InstallUpdate', version);
+      } finally {
+        off();
+      }
+    },
     exportConfig: (backup: string) => call<boolean>('ExportConfig', backup),
     copyText: (text: string) => call<void>('CopyText', text),
   };

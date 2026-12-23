@@ -53,6 +53,12 @@ Linux 下，`task install` 会创建 `~/.local/bin/mqtt-nexus`，链接到本次
 
 首次启动前请退出旧版本。桌面版沿用应用配置目录中的 `messages/`，并在首次读取时从旧版本的本地存储导入已保存的配置。新配置文件为 `preferences.json`，可能包含明文连接凭据，备份和分享时请留意。
 
+## 应用内更新
+
+发行版和 `task install` 安装版都可以在左侧 Brokers 底部点击 **Check for updates**，检查 GitHub 上的最新稳定版。确认版本号和下载大小后，点击 **Download and install**。下载过程中可以隐藏窗口，再从同一入口查看进度。安装完成后完全退出并重新打开应用。
+
+更新程序会核对系统、架构、文件大小和 GitHub 提供的 SHA-256 校验值。Linux 系统包安装需要通过系统授权，取消授权后可以重试。源码开发模式不提供应用内更新。要安装工作区内尚未发布的代码，请关闭应用并运行 `task install`。
+
 ## 运行与打包
 
 ```bash
@@ -65,7 +71,7 @@ npm run desktop:package
 
 | 系统 | 独立程序 | 发行包 |
 | --- | --- | --- |
-| Linux | `mqtt-nexus` | DEB、RPM，另可选 AppImage |
+| Linux | `mqtt-nexus` | DEB、RPM、单文件更新包 `.gz`，另可选 AppImage |
 | macOS | `MQTT Nexus.app` | ZIP、DMG |
 | Windows | `MQTT-Nexus-Portable-<版本>-<架构>.exe` | NSIS 安装程序 |
 
@@ -77,4 +83,4 @@ npm run desktop:package
 - Linux 无法编译时，用 `pkg-config --modversion gtk4 webkitgtk-6.0 x11` 检查系统依赖。
 - 本地更新提示目录或快捷方式不受管理时，先检查冲突位置。安装程序会保留无法确认归属的文件。
 - 开发服务器端口冲突时，使用 `WAILS_VITE_PORT` 设置桌面开发端口。独立网页使用 `VITE_APP_DEFAULT_PORT`，默认 3000。
-- 打包版检查到新版本后会打开下载页面。通过本地源码安装的用户请在更新工作区后重新执行 `task install`。
+- 提示缺少更新文件时，检查对应版本是否已发布本机架构所需的文件。Linux 本地安装使用 `.gz`，系统包使用 DEB 或 RPM，AppImage 使用同格式文件。Windows 使用便携版 EXE，macOS 使用 ZIP。

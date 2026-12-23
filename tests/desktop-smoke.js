@@ -52,7 +52,9 @@
     }
   }
   try {
-    await waitFor('[aria-label="Check for updates"]');
+    await click('[aria-label="Check for updates"]');
+    await waitFor('dialog', 'Updates unavailable');
+    await click('dialog [aria-label="Close"]');
     const dark = getComputedStyle(document.body).backgroundColor;
     await click('[aria-label="Switch to light mode"]');
     await waitFor('[aria-label="Switch to dark mode"]');

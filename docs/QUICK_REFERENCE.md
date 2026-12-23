@@ -16,6 +16,8 @@
 
 更新前请退出应用。`task install:app` 和 `task update:app` 都是 `task install` 的别名。
 
+更新到已发布的稳定版时，点击侧栏底部的 **Check for updates**，选择 **Download and install**。安装完成后退出并重新打开应用。
+
 `task build:app:linux` 和 `task build:app:mac` 在对应系统上运行。`task build:app:win` 需要 NSIS 的 `makensis` 在 PATH 中。更多细节见 [Windows 安装指南](WINDOWS_INSTALL.md)。
 
 ## 订阅

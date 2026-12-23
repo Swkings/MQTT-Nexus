@@ -89,11 +89,19 @@ function createLauncher(paths, file) {
   });
 }
 
-function verifyApp(app, paths) {
+function isLocalApp(app, paths) {
   const id = join(app, paths.resources, marker);
-  const isFile = file => lstatSync(file, { throwIfNoEntry: false })?.isFile();
-  if (!lstatSync(app).isDirectory() || !isFile(id) || readFileSync(id, 'utf8') !== appID
-      || !isFile(join(app, paths.executable))) {
+  const entry = lstatSync(id, { throwIfNoEntry: false });
+  if (entry) return entry.isFile() && readFileSync(id, 'utf8') === appID;
+  // Updating a signed Mac bundle preserves the local marker outside its sealed resources.
+  if (process.platform !== 'darwin') return false;
+  const result = spawnSync('/usr/bin/xattr', ['-p', 'com.mqtt-nexus.local', app], { encoding: 'utf8' });
+  return result.status === 0 && result.stdout.trim() === appID;
+}
+
+function verifyApp(app, paths) {
+  if (!lstatSync(app).isDirectory() || !isLocalApp(app, paths)
+      || !lstatSync(join(app, paths.executable), { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Expected an installation managed by task install at ${app}.`);
   }
 }

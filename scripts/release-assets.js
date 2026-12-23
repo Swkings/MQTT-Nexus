@@ -4,6 +4,7 @@ export function releaseAssets(version, arch) {
   const linux = `MQTT-Nexus-${version}-linux-${arch}`;
   const mac = `MQTT-Nexus-${version}-darwin-${arch}`;
   return {
+    gz: linux + '.gz',
     deb: linux + '.deb',
     rpm: linux + '.rpm',
     appimage: linux + '.AppImage',

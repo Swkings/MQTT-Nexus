@@ -7,6 +7,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { architectures, releaseAssets } from './release-assets.js';
 
 const script = fileURLToPath(import.meta.url);
@@ -70,6 +71,9 @@ function packageLinux(dir, output, binary, arch, appimage) {
   copyFileSync(join(root, 'public', 'icon.png'), icon);
   copyFileSync(join(assets, 'mqtt-nexus.desktop'), desktop);
   copyFileSync(binary, join(dir, pkg.name));
+  // Local and portable installs replace just the executable, leaving launchers and resources intact.
+  writeFileSync(join(dir, names.gz), gzipSync(readFileSync(binary)));
+  renameSync(join(dir, names.gz), join(output, names.gz));
   for (const format of ['deb', 'rpm']) {
     run('wails3', ['tool', 'package', '-name', pkg.name, '-format', format,
       '-config', join(assets, 'nfpm.yaml'), '-out', dir], {
@@ -123,7 +127,7 @@ export function buildApp(output, { local = false, package: bundle = false, appim
   let syso;
   try {
     if (windows) syso = windowsResources(dir, arch);
-    const flags = `-s -w -X main.version=${pkg.version} -X main.localInstall=${local}`;
+    const flags = `-s -w -X main.version=${pkg.version}`;
     const env = { ...process.env, GOOS: target, GOARCH: arch, CGO_ENABLED: windows ? '0' : '1' };
     if (mac) env.MACOSX_DEPLOYMENT_TARGET = '12.0';
     run('go', ['build', '-tags', 'production', '-trimpath', '-buildvcs=false',

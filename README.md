@@ -115,7 +115,11 @@ The last command needs a graphical session. It opens a Wails window with a tempo
 
 On Linux the native program is `release/mqtt-nexus`. Packaging produces DEB and RPM files. Add `-- --appimage` to the npm package command for an AppImage. On Windows, packaging builds a portable executable and an NSIS installer. On macOS it creates an app bundle, ZIP and DMG. See [installation instructions](docs/INSTALL.md) for signing and build tools.
 
-Packaged builds check GitHub Releases when you click **Check for updates**. If a newer version is available the app opens its download page for manual installation. The previous auto-installer and update metadata are no longer used. For user-level source installations, close the app, update the checkout and run `task install`. Desktop errors are logged to `~/.mqtt-nexus/main.log`.
+### In-app updates
+
+In a packaged or `task install` build, click **Check for updates** at the bottom of the Brokers sidebar. Review the latest stable GitHub release and choose **Download and install**. You can hide the progress dialog while the download runs. After installation, quit MQTT Nexus completely and reopen it. To install a local checkout instead, close the app and run `task install`.
+
+Publish the matching update assets with each release. Linux local and standalone builds use the `.gz` executable, Windows uses the portable `.exe`, and macOS uses the signed app in the `.zip`. Linux system installs require a matching DEB or RPM and system authorization. AppImage users need the matching AppImage. Downloads must match the size and SHA-256 digest supplied by GitHub. Desktop errors are logged to `~/.mqtt-nexus/main.log`.
 
 On Linux, `task install` links `~/.local/bin/mqtt-nexus` to the installed app. Keep `~/.local/bin` ahead of `/usr/bin` in `PATH`. If Bash still opens an older copy, run `hash -r` and check `command -v mqtt-nexus`.
 

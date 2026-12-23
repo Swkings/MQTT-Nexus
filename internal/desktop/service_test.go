@@ -1,11 +1,7 @@
 package desktop
 
 import (
-	"context"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,7 +14,7 @@ import (
 func TestDesktopLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	open := func() *Service {
-		service := New(dir, "", false)
+		service := New(dir, "")
 		if err := service.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
 			t.Fatal(err)
 		}
@@ -77,24 +73,12 @@ func TestDesktopLifecycle(t *testing.T) {
 	}
 }
 
-func TestUpdateCheck(t *testing.T) {
-	for _, s := range []*Service{New("", "", false), New("", "1.3.0", true)} {
-		if update, err := s.CheckForUpdates(t.Context()); err != nil || update.Status != "unavailable" {
-			t.Fatal(update, err)
-		}
+func TestDevelopmentBuildCannotInstallUpdates(t *testing.T) {
+	s := New("", "")
+	if update, err := s.CheckForUpdates(t.Context()); err != nil || update.Status != "unavailable" {
+		t.Fatal(update, err)
 	}
-	for _, test := range []struct{ tag, status string }{
-		{"v1.10.0", "manual"}, {"v1.3.0", "current"}, {"1.3.0-rc.1", "current"}, {"bad", ""},
-	} {
-		t.Run(test.tag, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				fmt.Fprintf(w, `{"tag_name":%q}`, test.tag)
-			}))
-			defer server.Close()
-			got, err := latestRelease(context.Background(), server.URL, "1.3.0")
-			if (err != nil) != (test.status == "") || got.Status != test.status {
-				t.Fatal(got, err)
-			}
-		})
+	if err := s.InstallUpdate(t.Context(), "2.0.0"); err == nil {
+		t.Fatal("installed a version that was not offered")
 	}
 }

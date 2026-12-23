@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
-import { Download, HardDrive, Library, Pencil, Plus, RefreshCw, Server, Trash2, Upload } from 'lucide-react';
+import { Download, HardDrive, Library, Pencil, Plus, Server, Trash2, Upload } from 'lucide-react';
 import { useConfirm } from '../contexts/ConfirmContext';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import type { Notify } from '../hooks/useConfig';
 import { brokerUrl } from '../lib/config';
-import { desktop } from '../lib/desktop';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
+import { AppUpdates } from './AppUpdates';
 import { SearchField } from './SearchField';
 import { StorageSettings } from './StorageSettings';
 import { SubscriptionPanel } from './SubscriptionPanel';
@@ -22,38 +22,6 @@ interface BrokerSidebarProps {
   onExportConfig: () => void;
   onImportConfig: (file: File) => Promise<void>;
   notify: Notify;
-}
-
-function CheckUpdates({ notify }: { notify: Notify }) {
-  const [checking, setChecking] = useState(false);
-  if (!desktop) return null;
-
-  async function check() {
-    if (!desktop) return;
-    setChecking(true);
-    try {
-      const { status, version, message } = await desktop.checkForUpdates();
-      const messages = {
-        current: `MQTT Nexus ${version} is up to date.`,
-        manual: `Version ${version} is available. Opened the downloads page.`,
-        unavailable: 'Updates are unavailable for this build.',
-      };
-      notify({
-        type: status === 'unavailable' ? 'error' : 'success',
-        message: message || messages[status],
-      });
-    } catch (error) {
-      notify({ type: 'error', message: error instanceof Error ? error.message : 'Could not check for updates.' });
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  return (
-    <button className="nx-icon" disabled={checking} title="Check for updates" aria-label="Check for updates" onClick={check}>
-      <RefreshCw size={15} className={checking ? 'animate-spin' : ''} />
-    </button>
-  );
 }
 
 export function BrokerSidebar({
@@ -158,7 +126,7 @@ export function BrokerSidebar({
         <button className="nx-icon" onClick={onExportConfig} title="Export configuration with saved credentials" aria-label="Export configuration">
           <Download size={15} />
         </button>
-        <CheckUpdates notify={notify} />
+        <AppUpdates notify={notify} />
         <input
           type="file"
           hidden

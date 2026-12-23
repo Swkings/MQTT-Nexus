@@ -4,6 +4,8 @@ import { selectAssets } from '../scripts/release-assets.js';
 
 test('upload selects only matching native packages for the exact release version', () => {
   const selected = [
+    'MQTT-Nexus-1.3.0-linux-amd64.gz',
+    'MQTT-Nexus-1.3.0-linux-arm64.gz',
     'MQTT-Nexus-1.3.0-linux-amd64.deb',
     'MQTT-Nexus-1.3.0-linux-arm64.rpm',
     'MQTT-Nexus-1.3.0-linux-amd64.AppImage',
@@ -13,6 +15,8 @@ test('upload selects only matching native packages for the exact release version
     'MQTT-Nexus-Setup-1.3.0-arm64.exe',
   ];
   const ignored = [
+    'MQTT-Nexus-1.3.0-linux-amd64.tar.gz',
+    'MQTT-Nexus-1.3.0-linux-386.gz',
     'MQTT-Nexus-1.3.0.AppImage',
     'MQTT-Nexus-1.3.0-linux-amd64.deb.blockmap',
     'MQTT-Nexus-1.3.0-beta-linux-amd64.deb',

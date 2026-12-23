@@ -17,7 +17,7 @@ import (
 const appID = "com.mqtt-nexus.app"
 
 // Set by scripts/build-app.js.
-var version, localInstall string
+var version string
 
 //go:embed public/icon.png
 var icon []byte
@@ -44,7 +44,7 @@ func main() {
 }
 
 func newDesktop(dir, id string) (*application.App, *application.WebviewWindow) {
-	service := desktop.New(dir, version, localInstall == "true")
+	service := desktop.New(dir, version)
 	app := application.New(application.Options{
 		Name:        "MQTT Nexus",
 		Description: "MQTT desktop client",

@@ -75,7 +75,7 @@ if (!selectedVersion) {
 
 selectedVersion = selectedVersion.replace(/^v/i, '');
 releaseTag ||= positionalTag || `v${selectedVersion}`;
-const installerPattern = /\.(appimage|deb|dmg|exe|pkg|rpm|zip)$/i;
+const installerPattern = /\.(appimage|deb|dmg|exe|gz|pkg|rpm|zip)$/i;
 let releaseFiles;
 
 try {

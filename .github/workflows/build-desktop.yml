@@ -66,6 +66,7 @@ jobs:
           cd release
           case "$RUNNER_OS" in
             Linux)
+              gzip -dc MQTT-Nexus-*-linux-*.gz | cmp - mqtt-nexus
               dpkg-deb -I MQTT-Nexus-*.deb
               test -s MQTT-Nexus-*.rpm ;;
             macOS)

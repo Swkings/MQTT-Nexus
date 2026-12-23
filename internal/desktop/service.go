@@ -15,13 +15,13 @@ import (
 	"github.com/Swkings/MQTT-Nexus/internal/mqttclient"
 	"github.com/Swkings/MQTT-Nexus/internal/profile"
 	"github.com/Swkings/MQTT-Nexus/internal/storage"
+	"github.com/Swkings/MQTT-Nexus/internal/updater"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type Service struct {
 	dir       string
-	version   string
-	local     bool
+	updates   *updater.Manager
 	prefs     *profile.Preferences
 	messages  *storage.Store
 	client    *mqttclient.Client
@@ -29,8 +29,8 @@ type Service struct {
 	closed    bool
 }
 
-func New(dir, version string, local bool) *Service {
-	return &Service{dir: dir, version: version, local: local}
+func New(dir, version string) *Service {
+	return &Service{dir: dir, updates: updater.New(version)}
 }
 
 type SessionEvent struct {
@@ -58,6 +58,7 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 }
 
 func (s *Service) ServiceShutdown() error {
+	s.updates.Close()
 	s.lifecycle.Lock()
 	defer s.lifecycle.Unlock()
 	s.closed = true
