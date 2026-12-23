@@ -3,7 +3,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-  lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync,
   symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -122,6 +122,11 @@ function installCommand({ command, app, executable }) {
 
 function reportCommand(command) {
   console.log(`Command: ${command}`);
+  const restriction = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns';
+  if (existsSync(restriction) && readFileSync(restriction, 'utf8').trim() === '1'
+      && !existsSync(`/etc/apparmor.d/mqtt-nexus-local-${process.getuid()}`)) {
+    console.warn('If WebKit fails with "bwrap: setting up uid map: Permission denied", run bash scripts/install-apparmor.sh as your desktop user.');
+  }
   const check = spawnSync('/bin/sh', [
     '-c', 'test "$(command -v "$1")" -ef "$2"', 'sh', pkg.name, command,
   ], { stdio: 'ignore' });

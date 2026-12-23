@@ -79,6 +79,21 @@ npm run desktop:package
 
 ## 常见问题
 
+### Ubuntu 下点击图标无响应，终端提示 `bwrap: setting up uid map: Permission denied`
+
+Ubuntu 24.04 的 [AppArmor 用户命名空间限制](https://documentation.ubuntu.com/release-notes/24.04/) 可能阻止 WebKitGTK 启动沙箱。如果随后出现 `Failed to fully launch dbus-proxy`，请用桌面用户在仓库根目录执行以下命令。
+
+```bash
+bash scripts/install-apparmor.sh --print
+bash scripts/install-apparmor.sh
+```
+
+第一条预览规则，第二条请求系统管理员认证并加载规则。默认处理 `task install` 的安装路径。仅使用系统包时在命令末尾加 `--system`，两份都要启用时加 `--both`。重新启动应用即可，无需重启系统。
+
+规则仅为选定的可执行文件路径授予 `userns` 权限，保留 WebKit 沙箱和系统全局限制。替换同一路径的文件会继承权限，请确保安装目录只允许可信用户写入。
+
+### 其他问题
+
 - 找不到 `wails3` 时，检查 `go env GOBIN GOPATH` 和 PATH。GOBIN 为空时，默认可执行文件目录是 GOPATH 下的 bin。
 - Linux 无法编译时，用 `pkg-config --modversion gtk4 webkitgtk-6.0 x11` 检查系统依赖。
 - 本地更新提示目录或快捷方式不受管理时，先检查冲突位置。安装程序会保留无法确认归属的文件。

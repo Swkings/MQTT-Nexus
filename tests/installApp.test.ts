@@ -32,6 +32,26 @@ function fixture(t: TestContext) {
 
 const linuxOnly = { skip: process.platform !== 'linux' };
 
+test('the AppArmor preview grants userns only for the installed executable', linuxOnly, t => {
+  const base = mkdtempSync(join(tmpdir(), 'mqtt profile-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  function preview(data: string) {
+    const app = join(data, 'mqtt-nexus', 'app');
+    mkdirSync(app, { recursive: true });
+    writeFileSync(join(app, 'mqtt-nexus'), '', { mode: 0o755 });
+    return execFileSync('bash', ['scripts/install-apparmor.sh', '--print'], {
+      encoding: 'utf8', env: { ...process.env, XDG_DATA_HOME: data }, stdio: 'pipe',
+    });
+  }
+  const policy = preview(base);
+  const name = `mqtt-nexus-local-${process.getuid!()}`;
+  assert.ok(policy.includes(`profile ${name} "${base}/mqtt-nexus/app/mqtt-nexus" flags=(unconfined) {\n  userns,\n}`));
+  assert.equal(policy.match(/^profile /gm)?.length, 1);
+  for (const unsafe of ['*', '{one,two}', 'a"b', 'a\nb', '@{HOME}']) {
+    assert.throws(() => preview(join(base, unsafe)), /Unsupported AppArmor path/);
+  }
+});
+
 test('the Linux command takes precedence on PATH, follows upgrades and can be repaired', linuxOnly, t => {
   const { base, command, executable, install } = fixture(t);
   const result = join(base, 'result');
