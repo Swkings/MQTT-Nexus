@@ -1,6 +1,7 @@
 export interface BrokerConfig {
   id: string;
   name: string;
+  showInSidebar?: boolean;
   url?: string; // Legacy support
   protocol: string;
   host: string;

@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { Download, HardDrive, Library, Pencil, Plus, Server, Trash2, Upload } from 'lucide-react';
-import { useConfirm } from '../contexts/ConfirmContext';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import type { Notify } from '../hooks/useConfig';
 import { brokerUrl } from '../lib/config';
+import { isSidebarBroker, matchesBroker } from '../lib/brokers';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
 import { AppUpdates } from './AppUpdates';
@@ -16,7 +16,9 @@ interface BrokerSidebarProps {
   session: BrokerSession;
   onSelect: (broker: BrokerConfig) => void;
   onAdd: () => void;
+  onManage: () => void;
   onEdit: (broker: BrokerConfig) => void;
+  onDelete: (broker: BrokerConfig) => void;
   onTemplates: () => void;
   onOpenLibrary: () => void;
   onExportConfig: () => void;
@@ -25,24 +27,28 @@ interface BrokerSidebarProps {
 }
 
 export function BrokerSidebar({
-  brokers, session, onSelect, onAdd, onEdit, onTemplates, onOpenLibrary, onExportConfig, onImportConfig, notify,
+  brokers, session, onSelect, onAdd, onManage, onEdit, onDelete, onTemplates, onOpenLibrary, onExportConfig, onImportConfig, notify,
 }: BrokerSidebarProps) {
-  const confirm = useConfirm();
   const [search, setSearch] = useState('');
   const [storageOpen, setStorageOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const { active, status, deleteBroker } = session;
-  const query = search.trim().toLowerCase();
-  const filtered = brokers.filter(broker =>
-    broker.name.toLowerCase().includes(query) || brokerUrl(broker).toLowerCase().includes(query));
+  const { active, status } = session;
+  const visible = brokers.filter(isSidebarBroker);
+  const filtered = visible.filter(broker => matchesBroker(broker, search));
 
   return (
     <>
       <section className="flex min-h-0 flex-1 flex-col">
-        <header className="nx-panel-heading">
+        <header className="nx-panel-heading gap-1.5">
           <h2>Brokers</h2>
-          <span className="nx-count">{brokers.length}</span>
-          <button type="button" onClick={onAdd} className="nx-icon ml-auto h-7 w-auto gap-1 bg-(--accent-soft) px-2 text-xs text-(--accent)" title="Add broker" aria-label="Add broker">
+          <span className="nx-count" title={`${visible.length} of ${brokers.length} in sidebar`}>
+            {visible.length}{visible.length !== brokers.length && `/${brokers.length}`}
+          </span>
+          <button type="button" onClick={onManage} className="nx-icon ml-auto h-7 w-auto px-1.5 text-xs"
+            aria-label="Manage brokers" title="Choose which brokers appear in the sidebar">
+            Manage
+          </button>
+          <button type="button" onClick={onAdd} className="nx-icon h-7 w-auto gap-1 bg-(--accent-soft) px-2 text-xs text-(--accent)" title="Add broker" aria-label="Add broker">
             <Plus size={15} /> Add
           </button>
         </header>
@@ -50,7 +56,12 @@ export function BrokerSidebar({
         <ul className="mt-2 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
           {filtered.length === 0 && (
             <li className="px-2 py-5 text-center text-xs text-(--text-secondary)">
-              {brokers.length ? 'No matching brokers' : 'No saved brokers'}
+              {!brokers.length ? 'No saved brokers' : visible.length ? 'No matching brokers' : 'All brokers are hidden'}
+              {visible.length < brokers.length && (
+                <button className="mx-auto mt-2 block font-medium text-(--accent) hover:underline" onClick={onManage}>
+                  View all brokers
+                </button>
+              )}
             </li>
           )}
           {filtered.map(broker => {
@@ -91,11 +102,7 @@ export function BrokerSidebar({
                     className="nx-icon size-7 hover:text-(--danger)"
                     title="Delete broker"
                     aria-label={`Delete ${broker.name}`}
-                    onClick={async () => {
-                      if (await confirm('Delete broker', `Delete “${broker.name}” and its saved subscriptions?`, 'Delete')) {
-                        deleteBroker(broker.id);
-                      }
-                    }}
+                    onClick={() => onDelete(broker)}
                   >
                     <Trash2 size={14} />
                   </button>

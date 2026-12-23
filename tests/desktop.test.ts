@@ -5,6 +5,12 @@ import { createDesktop, type UpdateProgress } from '../src/lib/desktop';
 
 async function openBridge(handle: (method: string, ...args: unknown[]) => Promise<unknown>, events = new EventTarget()) {
   const bridge = createDesktop(async () => ({
+    Window: {
+      Minimise: async () => {},
+      ToggleMaximise: async () => {},
+      IsMaximised: async () => false,
+      Close: async () => {},
+    },
     Call: {
       async ByName<T>(name: string, ...args: unknown[]) {
         const method = name.split('.').at(-1)!;
@@ -23,6 +29,18 @@ async function openBridge(handle: (method: string, ...args: unknown[]) => Promis
   await bridge.initialize();
   return bridge;
 }
+
+test('desktop title bar tracks maximise and restore until unmounted', async () => {
+  const events = new EventTarget();
+  const bridge = await openBridge(async () => {}, events);
+  const states: boolean[] = [];
+  const off = bridge.onMaximiseChange(value => states.push(value));
+  events.dispatchEvent(new Event('common:WindowMaximise'));
+  events.dispatchEvent(new Event('common:WindowUnMaximise'));
+  off();
+  events.dispatchEvent(new Event('common:WindowMaximise'));
+  assert.deepEqual(states, [true, false]);
+});
 
 test('desktop switches brokers in order and saves preferences independently of a slow disconnect', async () => {
   let release!: () => void;

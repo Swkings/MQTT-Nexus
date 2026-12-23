@@ -26,6 +26,12 @@
 
 > **Note**: Browser environment only supports `ws://` and `wss://`. For full MQTT protocol support, use the Wails desktop app.
 
+### Manage brokers
+
+Open **Brokers** in the toolbar or **Manage** in the sidebar. Check the brokers you want in the sidebar. To start with a short list, choose **Hide all**, search by name or address, then choose **Show results**. Changes save immediately. Hiding a broker keeps its connection, subscriptions and history intact.
+
+Choose **Configuration** to edit the broker list as JSON. Select an entry in the preview to jump to its settings. Keep each `id` unchanged to preserve its history association. The editor can display saved passwords. **Save changes** validates the list and leaves the shared libraries and theme untouched.
+
 ### Workspace
 
 - Use the two buttons at the top left to show or hide **Brokers** and **Topic tree**. On smaller screens, the panels open over the workspace.

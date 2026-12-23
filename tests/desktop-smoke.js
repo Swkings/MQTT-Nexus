@@ -1,5 +1,5 @@
 (async () => {
-  const { Events } = await import('/wails/runtime.js');
+  const { Events, Window } = await import('/wails/runtime.js');
   const get = selector => document.querySelector(selector);
   async function waitFor(selector, text = '') {
     for (let attempt = 0; attempt < 160; attempt++) {
@@ -17,6 +17,22 @@
     const field = await waitFor(selector);
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, text);
     field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  async function checkWindowHeader() {
+    const bar = await waitFor('.nx-titlebar');
+    const drag = element => getComputedStyle(element).getPropertyValue('--wails-draggable').trim();
+    if (bar.textContent.includes('MQTT Nexus') || drag(bar) !== 'drag' || drag(bar.querySelector('button')) !== 'no-drag') {
+      throw new Error('Invalid window header or drag regions');
+    }
+    if (navigator.platform.startsWith('Mac')) return;
+    await waitFor('[aria-label="Minimise window"]');
+    await waitFor('[aria-label="Close window"]');
+    await click('[aria-label="Maximise window"]');
+    await waitFor('[aria-label="Restore window"]');
+    if (!await Window.IsMaximised()) throw new Error('Window did not maximise');
+    bar.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await waitFor('[aria-label="Maximise window"]');
+    if (await Window.IsMaximised()) throw new Error('Window did not restore');
   }
   async function checkNarrow() {
     await waitFor('[aria-label="Unsubscribe from /nexus/+"]');
@@ -51,7 +67,51 @@
       throw new Error('Panel lost its height or draft');
     }
   }
+  async function checkBrokerManager() {
+    const search = '#broker-manager input[type="search"]';
+    const toggle = 'input[type="checkbox"][aria-label="Show Loopback in sidebar"]';
+    const disconnect = '[aria-label="Disconnect Loopback"]';
+    await waitFor('#brokers ' + disconnect);
+    for (const [query, show] of [['127.0.0.1', false], ['Loopback', true]]) {
+      await click('#brokers [aria-label="Manage brokers"]');
+      await waitFor('#broker-manager ' + toggle);
+      await input(search, 'no-such-broker');
+      await waitFor(`#broker-manager:not(:has(${toggle}))`);
+      await input(search, query);
+      await click('#broker-manager ' + toggle + (show ? ':not(:checked)' : ':checked'));
+      await waitFor(show ? '#brokers ' + disconnect : `#brokers:not(:has(${disconnect}))`);
+      await waitFor('header [aria-label="Disconnect"]:enabled');
+      if (show) {
+        await click('#broker-manager [aria-label="Broker configuration"]');
+        const editor = '#broker-configuration textarea[aria-label="Brokers JSON"]';
+        const save = '#broker-configuration [aria-label="Save changes"]';
+        const brokers = JSON.parse((await waitFor(editor, 'Loopback')).value);
+        await input(editor, '[');
+        await waitFor('#broker-configuration [role="alert"]');
+        await waitFor(save + ':disabled');
+        brokers.push({
+          ...brokers[0], id: 'loop-copy', name: 'Loopback copy', clientId: 'desktop-copy', showInSidebar: false,
+        });
+        await input(editor, JSON.stringify(brokers));
+        await click(save + ':enabled');
+        const copy = 'input[type="checkbox"][aria-label="Show Loopback copy in sidebar"]:not(:checked)';
+        await waitFor('body:not(:has(#broker-configuration)) #broker-manager ' + copy);
+        if (get('#brokers [aria-label="Connect to Loopback copy"]')) {
+          throw new Error('Hidden copy appeared in sidebar');
+        }
+      }
+      await click('#broker-manager [aria-label="Done"]');
+      await new Promise(requestAnimationFrame);
+      const message = await waitFor('#publish-message');
+      if (get('#broker-manager')?.getClientRects().length || !message.getClientRects().length ||
+          message.value !== '烟雾测试' || get('#publish-topic')?.value !== '/nexus/smoke') {
+        throw new Error('Broker manager did not return to the publish draft');
+      }
+      if (Boolean(get('#brokers ' + disconnect)) !== show) throw new Error('Sidebar visibility reverted after Done');
+    }
+  }
   try {
+    await checkWindowHeader();
     await click('[aria-label="Check for updates"]');
     await waitFor('dialog', 'Updates unavailable');
     await click('dialog [aria-label="Close"]');
@@ -101,6 +161,7 @@
     await click('nav [title="Publish"]');
     await input('input#publish-topic', '/nexus/smoke');
     await input('#publish-message', '烟雾测试');
+    await checkBrokerManager();
     await click('form:has(#publish-topic) button[type="submit"]:enabled');
     await waitFor('form:has(#publish-topic) [role="status"]', 'Sent to /nexus/smoke');
     await click('nav [title="Messages"]');

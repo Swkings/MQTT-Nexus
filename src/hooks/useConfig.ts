@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConfirm } from '../contexts/ConfirmContext';
 import {
   defaultBroker, downloadBackup, parseBackup, parseBrokers, parseCredentials,
@@ -38,6 +38,15 @@ function useSetting<T>(
   const previous = useRef<T>(undefined);
   const protectOriginal = useRef(initial.incomplete);
 
+  const persist = useCallback(async (next: T) => {
+    if (protectOriginal.current && !await confirm(
+      'Replace original data?', `Some entries in ${key} could not be loaded. Saving will discard those entries.`, 'Replace',
+    )) return false;
+    await saveSettings({ [key]: next });
+    protectOriginal.current = false;
+    return true;
+  }, [key, confirm]);
+
   useEffect(() => {
     if (value === previous.current) return;
     const first = previous.current === undefined;
@@ -48,20 +57,14 @@ function useSetting<T>(
       }
       return;
     }
-    async function persist() {
-      if (protectOriginal.current && !await confirm(
-        'Replace original data?', `Some entries in ${key} could not be loaded. Saving will discard those entries.`, 'Replace',
-      )) {
+    void persist(value).then(saved => {
+      if (!saved) {
         notify({ type: 'error', message: `Changes to ${key} apply to this session only. The original data is still saved.` });
-        return;
       }
-      await saveSettings({ [key]: value });
-      protectOriginal.current = false;
-    }
-    void persist().catch(() => {
+    }).catch(() => {
       notify({ type: 'error', message: `Could not save ${key} to local storage.` });
     });
-  }, [key, value, initial, notify, confirm]);
+  }, [key, value, initial, notify, persist]);
 
   // The import was confirmed and saved as a batch. Skip the per-setting effect.
   function applySaved(next: T) {
@@ -69,7 +72,14 @@ function useSetting<T>(
     protectOriginal.current = false;
     setValue(next);
   }
-  return [value, setValue, applySaved] as const;
+
+  // A configuration editor must keep its draft open if the write fails.
+  async function replace(next: T) {
+    if (!await persist(next)) return false;
+    applySaved(next);
+    return true;
+  }
+  return [value, setValue, applySaved, replace] as const;
 }
 
 function legacyFavorites() {
@@ -83,7 +93,7 @@ function legacyFavorites() {
 
 export function useConfig(notify: Notify) {
   const confirm = useConfirm();
-  const [brokers, setBrokers, importBrokers] = useSetting(
+  const [brokers, setBrokers, importBrokers, replaceBrokers] = useSetting(
     'mqtt_brokers', (raw, recover) => parseBrokers(raw, legacyFavorites(), recover),
     () => [defaultBroker(legacyFavorites())], notify,
   );
@@ -146,7 +156,7 @@ export function useConfig(notify: Notify) {
   }
 
   return {
-    brokers, setBrokers, savedHosts, setSavedHosts, savedCredentials, setSavedCredentials,
+    brokers, setBrokers, replaceBrokers, savedHosts, setSavedHosts, savedCredentials, setSavedCredentials,
     savedTopicTemplates, setSavedTopicTemplates, theme, setTheme, exportConfig, importConfig,
   };
 }

@@ -6,6 +6,8 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { BrokerSidebar } from './components/BrokerSidebar';
+import { BrokerManager } from './components/BrokerManager';
+import { BrokerConfiguration } from './components/BrokerConfiguration';
 import { BrokerModal } from './components/BrokerModal';
 import { LibraryManager } from './components/LibraryManager';
 import { Workspace } from './components/Workspace';
@@ -15,15 +17,19 @@ import { useConfig, type Notice } from './hooks/useConfig';
 import { useBrokerSession } from './hooks/useBrokerSession';
 import { usePanes } from './hooks/usePanes';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { useConfirm } from './contexts/ConfirmContext';
+import { setSidebarVisibility } from './lib/brokers';
 import { cn } from './lib/utils';
 import type { BrokerConfig } from './types';
 
-type Modal = { kind: 'broker'; broker?: BrokerConfig; templates?: boolean } | { kind: 'library' };
+type Modal = { kind: 'broker'; broker?: BrokerConfig; templates?: boolean } | { kind: 'library' | 'configuration' };
 
 export default function App() {
   const [notice, notify] = useState<Notice | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
   const [view, setView] = useState<View>('messages');
+  const [managing, setManaging] = useState(false);
+  const confirm = useConfirm();
   const config = useConfig(notify);
   const { brokers, theme, setTheme, setSavedCredentials, setSavedHosts, setSavedTopicTemplates } = config;
   const session = useBrokerSession(brokers, config.setBrokers, notify);
@@ -36,8 +42,14 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  function selectBroker(broker: BrokerConfig) {
+  function showPage(page: View | 'brokers') {
     closeDrawer();
+    setManaging(page === 'brokers');
+    if (page !== 'brokers') setView(page);
+  }
+
+  function selectBroker(broker: BrokerConfig) {
+    showPage(managing ? 'messages' : view);
     notify(null);
     session.select(broker);
   }
@@ -46,10 +58,27 @@ export default function App() {
     setModal({ kind: 'broker' });
   }
 
+  function editBroker(broker: BrokerConfig) {
+    setModal({ kind: 'broker', broker });
+  }
+
+  async function deleteBroker(broker: BrokerConfig) {
+    if (await confirm('Delete broker', `Delete “${broker.name}” and its saved subscriptions?`, 'Delete')) {
+      session.deleteBroker(broker.id);
+    }
+  }
+
+  async function configureBrokers() {
+    if (brokers.some(broker => broker.password) && !await confirm(
+      'Show saved passwords?', 'The JSON editor displays broker passwords in plain text.', 'Open editor',
+    )) return;
+    setModal({ kind: 'configuration' });
+  }
+
   return (
     <ThemeProvider theme={theme} setTheme={setTheme}>
       <div className="flex h-dvh min-w-0 flex-col overflow-hidden">
-        <Toolbar session={session} view={view} onView={setView} {...panes} />
+        <Toolbar session={session} view={managing ? 'brokers' : view} onView={showPage} {...panes} />
         <main className="relative flex min-h-0 flex-1">
           {drawer && (
             <button
@@ -71,33 +100,47 @@ export default function App() {
               notify={notify}
               onSelect={selectBroker}
               onAdd={addBroker}
-              onEdit={broker => setModal({ kind: 'broker', broker })}
+              onManage={() => showPage('brokers')}
+              onEdit={editBroker}
+              onDelete={deleteBroker}
               onTemplates={() => setModal({ kind: 'broker', broker: session.active, templates: true })}
               onOpenLibrary={() => setModal({ kind: 'library' })}
               onExportConfig={config.exportConfig}
               onImportConfig={file => config.importConfig(file, () => {
                 session.reset();
-                setView('messages');
-                closeDrawer();
+                showPage('messages');
               })}
             />
           </aside>
-          <Workspace
-            key={session.workspaceKey}
-            brokers={brokers}
-            session={session}
-            view={view}
-            onView={setView}
-            panes={panes}
-            welcome={
-              <Welcome
-                brokers={brokers}
-                onSelect={selectBroker}
-                onAdd={addBroker}
-                onEdit={broker => setModal({ kind: 'broker', broker })}
-              />
-            }
-          />
+          {managing && (
+            <BrokerManager
+              brokers={brokers}
+              active={session.live ? session.active : undefined}
+              inert={!!drawer}
+              onVisibility={(ids, visible) => config.setBrokers(prev => setSidebarVisibility(prev, ids, visible))}
+              onConfigure={configureBrokers}
+              onAdd={addBroker}
+              onEdit={editBroker}
+              onDelete={deleteBroker}
+              onOpen={broker => {
+                if (session.live && session.active?.id === broker.id) showPage('messages');
+                else selectBroker(broker);
+              }}
+              onDone={() => showPage(view)}
+            />
+          )}
+          {/* Keep the current workspace, including unsent drafts, while managing brokers. */}
+          <div className={managing ? 'hidden' : 'contents'}>
+            <Workspace
+              key={session.workspaceKey}
+              brokers={brokers}
+              session={session}
+              view={view}
+              onView={setView}
+              panes={panes}
+              welcome={<Welcome brokers={brokers} onSelect={selectBroker} onAdd={addBroker} onEdit={editBroker} />}
+            />
+          </div>
         </main>
         {notice && (
           <div role="status" className="fixed inset-x-3 bottom-[68px] z-40 sm:bottom-4 mx-auto flex w-fit max-w-[min(480px,92vw)] items-center gap-2 rounded-lg border bg-(--bg-secondary) py-2 pl-4 pr-2 text-[13px] shadow-lg">
@@ -107,6 +150,19 @@ export default function App() {
           </div>
         )}
       </div>
+      {modal?.kind === 'configuration' && (
+        <BrokerConfiguration
+          brokers={brokers}
+          active={session.active}
+          onClose={() => setModal(null)}
+          onSave={async (next, reset) => {
+            if (!await config.replaceBrokers(next)) return;
+            if (reset) session.reset();
+            setModal(null);
+            notify({ type: 'success', message: 'Broker configuration saved.' });
+          }}
+        />
+      )}
       <BrokerModal
         isOpen={modal?.kind === 'broker'}
         initialData={modal?.kind === 'broker' ? modal.broker : null}

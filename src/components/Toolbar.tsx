@@ -1,22 +1,24 @@
-import { Activity, History, MessagesSquare, Moon, Network, PanelLeft, Power, Send, Sun } from 'lucide-react';
+import { History, MessagesSquare, Moon, Network, PanelLeft, Power, Send, Server, Sun } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import { cn } from '../lib/utils';
-import { desktop } from '../lib/desktop';
+import { WindowHeader } from './WindowHeader';
 
 const tabs = [
   { view: 'messages', label: 'Messages', icon: MessagesSquare },
   { view: 'history', label: 'History', icon: History },
   { view: 'publish', label: 'Publish', icon: Send },
+  { view: 'brokers', label: 'Brokers', icon: Server },
 ] as const;
 
-export type View = typeof tabs[number]['view'];
+type Page = typeof tabs[number]['view'];
+export type View = Exclude<Page, 'brokers'>;
 export type Pane = 'brokers' | 'topics';
 
 interface ToolbarProps {
   session: BrokerSession;
-  view: View;
-  onView: (view: View) => void;
+  view: Page;
+  onView: (view: Page) => void;
   showBrokers: boolean;
   showTopics: boolean;
   toggle: (pane: Pane) => void;
@@ -32,15 +34,8 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
   }[status];
 
   return (
-    <header className="flex h-[54px] shrink-0 items-center border-b bg-(--bg-secondary) pr-2 sm:pr-3">
-      <div className={cn('flex h-full items-center gap-1 border-r px-2 min-[880px]:w-(--sidebar-width) min-[880px]:pr-3',
-        desktop?.platform === 'darwin' ? 'pl-[78px]' : 'min-[880px]:pl-4')}>
-        <div className="mr-auto hidden items-center gap-2 text-[15px] font-semibold tracking-tight min-[880px]:flex">
-          <span className="grid size-7 place-items-center rounded-lg bg-(--action) text-(--action-text)">
-            <Activity size={19} strokeWidth={2.4} />
-          </span>
-          <span className={cn(desktop?.platform === 'darwin' && 'max-[1250px]:hidden')}>MQTT Nexus</span>
-        </div>
+    <WindowHeader>
+      <div className="flex shrink-0 items-center gap-1 border-r px-2 sm:px-3">
         <button
           className="nx-icon aria-expanded:bg-(--bg-tertiary) aria-expanded:text-(--text-primary)"
           aria-expanded={showBrokers}
@@ -52,9 +47,10 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
         </button>
         <button
           className="nx-icon aria-expanded:bg-(--bg-tertiary) aria-expanded:text-(--text-primary)"
-          aria-expanded={showTopics}
+          disabled={view === 'brokers'}
+          aria-expanded={view !== 'brokers' && showTopics}
           aria-controls="topics"
-          title={showTopics ? 'Collapse topic tree' : 'Show topic tree'}
+          title={view === 'brokers' ? 'Topic tree unavailable in broker management' : showTopics ? 'Collapse topic tree' : 'Show topic tree'}
           onClick={() => toggle('topics')}
         >
           <Network size={17} />
@@ -71,11 +67,11 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
             onClick={() => onView(tab.view)}
           >
             <tab.icon size={16} />
-            <span className="max-[479px]:sr-only">{tab.label}</span>
+            <span className="max-[619px]:sr-only">{tab.label}</span>
           </button>
         ))}
       </nav>
-      <div className="ml-auto flex min-w-0 items-center justify-end gap-1 pl-1 sm:gap-2">
+      <div className="ml-auto flex min-w-0 items-center justify-end gap-1 px-1 last:pr-2 sm:gap-2 sm:last:pr-3">
         <div role="status" title={active ? `${active.name} · ${statusLabel}` : statusLabel}
           className="flex min-w-0 items-center gap-2 text-xs font-medium text-(--text-secondary)">
           <span className={cn('size-[7px] shrink-0 rounded-full',
@@ -99,6 +95,6 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
           {nextMode === 'light' ? <Sun size={17} /> : <Moon size={17} />}
         </button>
       </div>
-    </header>
+    </WindowHeader>
   );
 }

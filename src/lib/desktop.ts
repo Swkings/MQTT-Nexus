@@ -23,11 +23,19 @@ export interface UpdateProgress {
 interface DesktopEvents {
   'mqtt:event': { id: string; event: MqttEvent };
   'update:progress': UpdateProgress;
+  'common:WindowMaximise': void;
+  'common:WindowUnMaximise': void;
 }
 
 // Wails serves the runtime matching the Go binary at /wails/runtime.js.
 interface WailsRuntime {
   Call: { ByName<T>(method: string, ...args: unknown[]): Promise<T> };
+  Window: {
+    Minimise(): Promise<void>;
+    ToggleMaximise(): Promise<void>;
+    IsMaximised(): Promise<boolean>;
+    Close(): Promise<void>;
+  };
   Events: {
     On<K extends keyof DesktopEvents>(name: K, listener: (event: { data: DesktopEvents[K] }) => void): () => void;
   };
@@ -77,6 +85,12 @@ export function createDesktop(loadRuntime: () => Promise<WailsRuntime>) {
       state = await call<InitialState>('Initialize');
     },
     get platform() { return state.platform; },
+    get window() { return runtime.Window; },
+    onMaximiseChange(listener: (maximised: boolean) => void) {
+      const offMaximise = runtime.Events.On('common:WindowMaximise', () => listener(true));
+      const offRestore = runtime.Events.On('common:WindowUnMaximise', () => listener(false));
+      return () => { offMaximise(); offRestore(); };
+    },
     getPreference: (key: string) => state.preferences[key] ?? null,
     setPreferences(changes: Record<string, string>) {
       const result = saving.then(async () => {

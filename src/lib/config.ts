@@ -101,7 +101,7 @@ function parseBroker(value: Record<string, unknown>, legacyFavorites: string[], 
   const address = parseHost(string(host));
   if (!address || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return invalid();
   if (typeof path !== 'string' || path.includes('#')) return invalid();
-  return {
+  const broker: BrokerConfig = {
     id: string(value.id), name: string(value.name), protocol, host: address, port,
     path: path.startsWith('/') ? path : '/' + path,
     clientId: optional(value.clientId) || createClientId(),
@@ -109,6 +109,12 @@ function parseBroker(value: Record<string, unknown>, legacyFavorites: string[], 
     subscriptions: topicList(value.subscriptions === undefined ? [] : value.subscriptions, recover),
     favoriteTopics: topicList(value.favoriteTopics === undefined ? legacyFavorites : value.favoriteTopics, recover),
   };
+  if (typeof value.showInSidebar === 'boolean') broker.showInSidebar = value.showInSidebar;
+  else if (value.showInSidebar !== undefined) {
+    if (!recover) invalid();
+    recover();
+  }
+  return broker;
 }
 
 export function parseBrokers(value: unknown, legacyFavorites: string[] = [], recover?: Recovery) {

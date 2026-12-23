@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, ArrowRight, ChevronDown, Pencil, Plus, Server } from 'lucide-react';
+import { ArrowRight, ChevronDown, Pencil, Plus, Server } from 'lucide-react';
 import { brokerUrl } from '../lib/config';
 import { subscriptionPlan } from '../lib/topics';
 import type { BrokerConfig } from '../types';
@@ -11,45 +11,15 @@ interface WelcomeProps {
   onEdit: (broker: BrokerConfig) => void;
 }
 
-function ConnectionGraphic() {
-  return (
-    <div className="relative mb-3 grid h-28 w-full place-items-center" aria-hidden="true">
-      <div className="nx-signal absolute -inset-y-10 inset-x-0" />
-      <svg viewBox="0 0 360 120" fill="none" className="absolute h-full max-w-full text-(--border-strong)">
-        {[1, -1].map(direction => (
-          <g key={direction} transform={`translate(180 60) scale(${direction} 1)`} stroke="currentColor" strokeWidth="1.5">
-            <path d="M30 0H141 M30 -10H60Q64 -10 68 -14L84 -30Q88 -34 92 -34H115 M30 10H60Q64 10 68 14L84 30Q88 34 92 34H115" />
-            <circle cx="145" r="4" fill="var(--bg-secondary)" />
-            {[-34, 34].map(y => (
-              <circle key={y} cx="119" cy={y} r="4" fill="var(--bg-secondary)" />
-            ))}
-            <g stroke="var(--accent)" strokeLinecap="round">
-              <path d={direction > 0 ? 'M52 10H60Q64 10 68 14L73 19' : 'M93 0H106'} />
-              <circle cx="119" cy={direction * -34} r="3" fill="var(--accent-soft)" />
-            </g>
-          </g>
-        ))}
-      </svg>
-      <div className="relative grid size-[68px] place-items-center rounded-[18px] border border-(--accent)/35 bg-(--accent-soft) text-(--accent) shadow-[0_0_0_7px_var(--bg-primary),0_0_0_8px_var(--border-primary)]">
-        <Activity size={34} strokeWidth={1.8} />
-      </div>
-    </div>
-  );
-}
-
 export function Welcome({ brokers, onSelect, onAdd, onEdit }: WelcomeProps) {
   const [selected, setSelected] = useState('');
   const broker = brokers.find(item => item.id === selected) ?? brokers[0];
   const { automatic, manual, invalid } = subscriptionPlan(broker?.subscriptions);
   return (
     <div className="flex h-full overflow-y-auto px-5 py-8">
-      <div className="m-auto w-full min-w-0 max-w-[428px] pb-[4vh] text-center">
-        <ConnectionGraphic />
-        <h1 className="text-[24px] font-semibold tracking-[-0.03em]">
-          {broker ? 'Connect to a broker' : 'Add your first broker'}
-        </h1>
+      <div className="m-auto w-full min-w-0 max-w-[428px] text-center">
         {broker ? (
-          <div className="mt-5 rounded-xl border bg-(--bg-secondary) p-4 text-left shadow-sm sm:p-5">
+          <div className="rounded-xl border bg-(--bg-secondary) p-4 text-left shadow-sm sm:p-5">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-medium text-(--text-secondary)">Saved broker</span>
               <button type="button" className="nx-icon -mr-1 h-7 w-auto gap-1.5 px-1.5 text-xs"
@@ -96,7 +66,7 @@ export function Welcome({ brokers, onSelect, onAdd, onEdit }: WelcomeProps) {
             </div>
           </div>
         ) : (
-          <button className="nx-primary mt-6" onClick={onAdd}><Plus size={16} /> Add broker</button>
+          <button className="nx-primary" onClick={onAdd}><Plus size={16} /> Add broker</button>
         )}
       </div>
     </div>

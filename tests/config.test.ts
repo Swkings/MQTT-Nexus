@@ -24,6 +24,30 @@ test('version 1 backups keep broker favorites, credentials, templates, and theme
   assert.deepEqual(parseBrokers([]), []);
 });
 
+test('local and backup parsing preserve sidebar choices without adding a field to legacy brokers', () => {
+  const brokers = [
+    broker, { ...broker, id: 'visible', showInSidebar: true }, { ...broker, id: 'hidden', showInSidebar: false },
+  ];
+  const data = { ...backup.data, brokers };
+  const local = parseBrokers(brokers, [], () => assert.fail('unexpected recovery'));
+  const imported = parseBackup(JSON.parse(JSON.stringify({ ...backup, data }))).brokers;
+  for (const restored of [local, imported]) {
+    assert.equal(Object.hasOwn(restored[0], 'showInSidebar'), false);
+    assert.deepEqual(JSON.parse(JSON.stringify(restored)), brokers);
+  }
+});
+
+test('an invalid sidebar choice defaults to visible locally and prevents backup import', () => {
+  for (const showInSidebar of ['false', 0, null]) {
+    const brokers = [{ ...broker, showInSidebar }];
+    let recovered = false;
+    const local = parseBrokers(brokers, [], () => { recovered = true; });
+    assert.ok(recovered);
+    assert.deepEqual(local, parseBrokers([broker]));
+    assert.throws(() => parseBackup({ ...backup, data: { ...backup.data, brokers } }));
+  }
+});
+
 test('URL-only brokers migrate with protocol-specific defaults and honor explicit endpoints on later edits', () => {
   const legacy = { id: 'a', name: 'A', url: 'mqtts://guest:p%40ss@localhost' };
   const [restored] = parseBrokers([legacy], ['room/#']);

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/Swkings/MQTT-Nexus/internal/desktop"
 	"github.com/Swkings/MQTT-Nexus/internal/profile"
@@ -75,6 +76,7 @@ func newDesktop(dir, id string) (*application.App, *application.WebviewWindow) {
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "MQTT Nexus",
+		Frameless:        runtime.GOOS != "darwin",
 		URL:              "/",
 		Width:            1400,
 		Height:           900,

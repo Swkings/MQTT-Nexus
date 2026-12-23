@@ -76,6 +76,14 @@
 }
 
 @layer components {
+  .nx-titlebar {
+    --wails-draggable: drag;
+    user-select: none;
+  }
+  .nx-titlebar button, .nx-window-controls {
+    --wails-draggable: no-drag;
+  }
+
   .nx-icon, .nx-button, .nx-primary {
     display: inline-flex;
     flex-shrink: 0;
@@ -227,11 +235,6 @@
     background: linear-gradient(transparent 5%, color-mix(in srgb, var(--accent-soft) 58%, transparent));
   }
   .nx-nav[aria-pressed='false']:hover { color: var(--text-primary); background: var(--bg-tertiary); }
-  .nx-signal {
-    background-image: radial-gradient(circle, var(--border-strong) .9px, transparent 1px);
-    background-size: 14px 14px;
-    mask-image: radial-gradient(ellipse, #000 10%, transparent 68%);
-  }
   dialog[open] { background-color: var(--bg-primary); }
   dialog[open] footer { background: var(--bg-secondary); }
   @media (max-width: 479px) {
