@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { brokerUrl } from '../lib/config';
-import { isValidPublishTopic, matchesTopicFilter, requiresManualSubscription, subscriptionPlan } from '../lib/topics';
+import { isValidPublishTopic, matchesTopicFilter, requiresManualSubscription, subscriptionPlan, templatePlan } from '../lib/topics';
 import type { BrokerConfig } from '../types';
 import type { Notify } from './useConfig';
 import { useMqtt } from './useMqtt';
@@ -112,6 +112,39 @@ export function useBrokerSession(
     });
   }
 
+  const subscribeSaved = useCallback((topics: string[]) => {
+    const generation = session.current;
+    setPending(topics);
+    for (const topic of topics) {
+      void subscribe(topic, 2).catch(error => {
+        if (generation === session.current) notify({ type: 'error', message: `Could not subscribe to ${topic}. ${error.message}` });
+      }).finally(() => {
+        if (generation === session.current) setPending(prev => toggleItem(prev, topic, false));
+      });
+    }
+  }, [subscribe, notify]);
+
+  function applyTemplate(filters: string[], mode: 'add' | 'replace', enabled: string[]) {
+    if (!active || pending.length) return;
+    const plan = templatePlan(filters, active.subscriptions ?? [], subscriptions, mode, enabled);
+    if (!plan.valid) return;
+    if (mode === 'replace') {
+      saveBroker({ ...active, subscriptions: plan.next });
+    } else {
+      if (plan.added.length) {
+        setBrokers(prev => prev.map(broker => broker.id === active.id
+          ? { ...broker, subscriptions: plan.next } : broker));
+      }
+      if (connected && plan.subscribe.length) subscribeSaved(plan.subscribe);
+    }
+    const manual = plan.manual.filter(topic => mode === 'replace' || (!enabled.includes(topic) && !subscriptions.includes(topic)));
+    const count = plan.subscribe.length;
+    const message = !live ? 'Filters saved for the next connection.'
+      : mode === 'replace' ? 'Filters replaced. Reconnecting…'
+      : count ? `Subscribing to ${count} filter${count === 1 ? '' : 's'}…` : 'Filters saved.';
+    notify({ type: 'success', message: manual.length ? `${message} Enable ${manual.join(', ')} manually.` : message });
+  }
+
   // Restore once per acknowledged connection, never in response to edits to the saved list.
   const restored = useRef<typeof subscribe | null>(null);
   useEffect(() => {
@@ -123,20 +156,12 @@ export function useBrokerSession(
     }
     if (!active || restored.current === subscribe) return;
     restored.current = subscribe;
-    const generation = session.current;
     const { automatic, invalid } = subscriptionPlan(active.subscriptions);
     if (invalid.length) {
       notify({ type: 'error', message: 'Skipped invalid subscriptions. Edit the broker to fix its topic filters.' });
     }
-    setPending(automatic);
-    for (const topic of automatic) {
-      void subscribe(topic, 2).catch(error => {
-        if (generation === session.current) notify({ type: 'error', message: `Could not restore ${topic}. ${error.message}` });
-      }).finally(() => {
-        if (generation === session.current) setPending(prev => toggleItem(prev, topic, false));
-      });
-    }
-  }, [active, connected, notify, subscribe]);
+    subscribeSaved(automatic);
+  }, [active, connected, notify, subscribe, subscribeSaved]);
 
   function favorite(topic: string) {
     const add = !active?.favoriteTopics?.includes(topic);
@@ -156,7 +181,7 @@ export function useBrokerSession(
 
   return {
     ...mqtt, active, live, connected, select, reset, saveBroker, deleteBroker, favorite,
-    pending, toggleSubscription, workspaceKey, publishMessage,
+    pending, toggleSubscription, applyTemplate, workspaceKey, publishMessage,
   };
 }
 

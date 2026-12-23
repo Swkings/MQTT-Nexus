@@ -85,7 +85,7 @@ export function SubscriptionPanel({ onTemplates, ...props }: SubscriptionProps &
             type="button"
             className="nx-icon w-auto gap-1 px-1.5 text-xs text-(--accent)"
             onClick={onTemplates}
-            title="Replace saved filters with a template"
+            title="Add subscriptions from a template or save current filters"
             aria-haspopup="dialog"
           >
             <Layers size={14} /> Templates

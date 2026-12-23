@@ -41,6 +41,31 @@
       throw new Error('Unexpected wildcard subscription after applying the template');
     }
   }
+  async function checkNewTemplate() {
+    await click('#brokers [aria-label="Add broker"]');
+    await click('[aria-label="Topic templates"]');
+    const topics = '/nexus/initial\nquick/+\n/#';
+    await input('#library-alias', 'Quick');
+    await input('#template-topics', topics);
+    await click('dialog:has(#template-topics) button[type="submit"]:enabled');
+    await waitFor('dialog:has(#template-topics) [role="status"]', 'Quick');
+    await click('dialog footer button:enabled', 'Use in draft');
+    await waitFor('#broker-topics', topics);
+    await chooseTemplate('Twin', '#broker-topics', '/nexus/+\nother/#');
+    await chooseTemplate('Narrow', '#broker-topics', '/nexus/+\nother/#');
+    await click('dialog:has(#broker-topics) [aria-label="Close"]');
+    await click('#brokers [aria-label="Edit Loopback"]');
+    await chooseTemplate('Quick', '#broker-topics', topics);
+    await click('dialog:has(#broker-topics) [aria-label="Close"]');
+  }
+  async function chooseTemplate(name, field, expected) {
+    const option = await waitFor('select[aria-label="Choose topic template"] option', name);
+    option.parentElement.value = option.value;
+    option.parentElement.dispatchEvent(new Event('change', { bubbles: true }));
+    const topics = await waitFor(field, expected);
+    if (topics.value !== expected) throw new Error('Incorrect filters from ' + name);
+    if (!option.selected) throw new Error('Template selection changed from ' + name);
+  }
   async function checkSubscriptionPanel() {
     const panel = await waitFor('[aria-label="Subscriptions"]');
     const divider = await waitFor('[role="separator"][aria-label="Resize subscriptions"]');
@@ -111,7 +136,7 @@
     }
   }
   try {
-    await checkWindowHeader();
+    await checkNewTemplate();
     await click('[aria-label="Check for updates"]');
     await waitFor('dialog', 'Updates unavailable');
     await click('dialog [aria-label="Close"]');
@@ -130,11 +155,15 @@
     await waitFor('[aria-label="Subscribe to /#"][aria-pressed="false"]:enabled');
     await click('[aria-label="Add to favorites /#"]');
     await waitFor('[aria-label="Remove from favorites /#"]');
+    await click('#brokers button', 'Templates');
+    await chooseTemplate('Root', '#template-topics', '/#');
+    await waitFor('dialog footer button:disabled', 'Add subscriptions');
+    await click('dialog input[type="checkbox"]:not(:checked)');
     // Keep the broker's pre-click assertion independent of WebView timing.
     const ready = new Promise(resolve => Events.Once('smoke:ready', resolve));
     await Events.Emit('smoke:manual');
     await ready;
-    await click('[aria-label="Subscribe to /#"]');
+    await click('dialog footer button:enabled', 'Add subscriptions');
     await waitFor('[aria-label="Unsubscribe from /#"]');
     await waitFor('main article', 'probe /outside');
 
@@ -144,10 +173,17 @@
     await waitFor('[aria-label="Subscribe to #"][aria-pressed="false"]:enabled');
 
     await click('#brokers button', 'Templates');
-    await click('[aria-label="Use Narrow"]');
-    const topics = await waitFor('#broker-topics', '/nexus/+');
-    if (topics.value !== '/nexus/+\nother/#') throw new Error('Unexpected template filters ' + topics.value);
-    await click('dialog footer button', 'Save Changes');
+    await chooseTemplate('Quick', '#template-topics', '/nexus/initial\nquick/+\n/#');
+    await click('dialog footer button:enabled', 'Add subscriptions');
+    await waitFor('[aria-label="Unsubscribe from quick/+"]');
+    await waitFor('main article', 'probe quick/sample');
+    await waitFor('[aria-label="Unsubscribe from /nexus/initial"]');
+    await waitFor('[aria-label="Subscribe to /#"]');
+
+    await click('#brokers button', 'Templates');
+    await chooseTemplate('Narrow', '#template-topics', '/nexus/+\nother/#');
+    await click('dialog button[aria-pressed]', 'Replace');
+    await click('dialog footer button:enabled', 'Replace subscriptions');
     await checkNarrow();
     // Wait for a new read before asserting that the old rows are gone.
     await waitFor('main article', 'probe other/check');
@@ -171,6 +207,8 @@
     await input('#history-topic', '/nexus/smoke');
     await click('form:has(#history-topic) button[type="submit"]:enabled');
     await waitFor('[aria-label="Message history"]', '烟雾测试');
+    // Exercise native window controls after the desktop has finished mapping the WebView.
+    await checkWindowHeader();
 
     // Import a backup into the temporary profile and exit as soon as React reports success.
     const file = await waitFor('#brokers input[type="file"]');

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { TopicTree } from '../src/components/TopicTree';
 import {
   buildTopicTree, isValidPublishTopic, isValidTopicFilter, matchesTopicFilter, publishTopics,
-  requiresManualSubscription, scrollToTopic, subscriptionPlan, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows,
+  requiresManualSubscription, scrollToTopic, subscriptionPlan, templatePlan, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows,
 } from '../src/lib/topics';
 
 test('connection and reconnect never restore root wildcards, including a template with only /#', () => {
@@ -22,6 +22,30 @@ test('connection and reconnect never restore root wildcards, including a templat
   assert.ok(requiresManualSubscription('#'));
   assert.ok(requiresManualSubscription('/#'));
   assert.equal(requiresManualSubscription('factory/#'), false);
+});
+
+test('adding a template keeps saved filters and only requests missing subscriptions', () => {
+  const saved = ['a/#', 'b', '/#'];
+  const filters = ['b', 'a/#', 'new/+', 'new/+', '#', '/#', ' b'];
+  const plan = templatePlan(filters, saved, ['a/#'], 'add');
+  assert.deepEqual(plan.next, ['a/#', 'b', '/#', 'new/+', '#', ' b']);
+  assert.deepEqual(plan.subscribe, ['b', 'new/+', ' b']);
+  assert.deepEqual(plan.manual, ['#', '/#']);
+  assert.deepEqual(saved, ['a/#', 'b', '/#']);
+  assert.deepEqual(templatePlan(filters, saved, ['a/#'], 'add', ['/#']).subscribe, ['b', 'new/+', ' b', '/#']);
+});
+
+test('a template never silently activates root wildcards, even when replacing', () => {
+  const add = templatePlan(['/#'], [], [], 'add');
+  assert.deepEqual(add.subscribe, []);
+  assert.deepEqual(add.next, ['/#']);
+  assert.deepEqual(templatePlan(['/#'], ['/#'], ['/#'], 'add', ['/#']).subscribe, []);
+  const replace = templatePlan(['#', 'a/#'], ['old', '/#'], ['a/#'], 'replace', ['#']);
+  assert.deepEqual(replace.next, ['#', 'a/#']);
+  assert.deepEqual(replace.subscribe, ['a/#']);
+  assert.deepEqual(replace.removed, ['old', '/#']);
+  assert.equal(templatePlan([], ['old'], [], 'replace').valid, false);
+  assert.equal(templatePlan(['bad/#/level'], ['old'], [], 'add').valid, false);
 });
 
 test('filters permit whole-level wildcards and empty levels, publish targets do not allow wildcards', () => {

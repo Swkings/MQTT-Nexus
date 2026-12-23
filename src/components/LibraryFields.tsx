@@ -13,11 +13,12 @@ interface TopicFiltersProps {
   label: string;
   action?: ReactNode;
   template?: string;
+  showManualHint?: boolean;
   value: string;
   onChange: (value: string) => void;
 }
 
-export function TopicFilters({ id, label, action, template, value, onChange }: TopicFiltersProps) {
+export function TopicFilters({ id, label, action, template, showManualHint = true, value, onChange }: TopicFiltersProps) {
   const { automatic, manual } = subscriptionPlan(parseFilters(value));
   return (
     <div>
@@ -47,7 +48,7 @@ export function TopicFilters({ id, label, action, template, value, onChange }: T
           )}
           <span className="font-medium tabular-nums">{automatic.length} automatic</span>
         </div>
-        {manual.length > 0 && (
+        {showManualHint && manual.length > 0 && (
           <p className="flex items-start gap-1.5 text-(--warning)">
             <Hand size={14} className="mt-0.5 shrink-0" />
             <span>Enable <code>{manual.join(', ')}</code> manually after connecting.</span>

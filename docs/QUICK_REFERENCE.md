@@ -25,8 +25,10 @@
 ## 订阅
 
 - 点击左栏 **Subscriptions** 的标题可折叠或展开。拖动上沿或聚焦后按 ↑、↓ 调整高度，最多占左栏的一半。双击分隔条恢复默认高度。
-- 选择 **Templates**，应用模板并保存连接后，模板会替换原来的订阅列表。更改当前连接的过滤器会清空实时视图，历史文件保留。
-- `#` 和 `/#` 标有 **Manual**，每次连接或重连都要手动勾选。收藏不会开启这两项。带范围的 `factory/#`、`/device/+/status` 仍会自动恢复。
+- 新建或编辑 Broker 时，在 **Default topic subscriptions** 旁选择模板即可回填。可继续修改过滤器，保存 Broker 后生效，原模板保留。
+- 在 **Subscriptions → Templates** 选择模板，点击 **Add subscriptions** 去重追加，保留当前连接和实时消息。选择 **Replace** 会替换订阅列表，已连接时会重连并清空实时视图，磁盘历史保留。离线时保存的订阅下次连接生效。
+- 新建模板时直接填写过滤器，或用 **Load current filters** 载入已有过滤器。输入名称并点击 **Save template**。在 **Library → Topic templates** 编辑已保存的模板。
+- `#` 和 `/#` 标有 **Manual**。追加时可勾选 **Enable … for this session only**，也可在侧栏手动开启。重连后要重新勾选，收藏不会开启这两项。带范围的 `factory/#` 和 `/device/+/status` 仍会自动恢复。
 
 ## 验证
 

@@ -58,8 +58,12 @@ func TestDesktopSmoke(t *testing.T) {
 		"subscriptions":["/#","#","/nexus/initial"],"favoriteTopics":["#"]
 	}]`, listener.Addr().(*net.TCPAddr).Port)
 	if err := prefs.Set(map[string]string{
-		"mqtt_brokers":               brokers,
-		"mqtt_saved_topic_templates": `[{"id":"narrow","alias":"Narrow","topics":["/nexus/+","other/#"]}]`,
+		"mqtt_brokers": brokers,
+		"mqtt_saved_topic_templates": `[
+			{"id":"narrow","alias":"Narrow","topics":["/nexus/+","other/#"]},
+			{"id":"twin","alias":"Twin","topics":["/nexus/+","other/#"]},
+			{"id":"root","alias":"Root","topics":["/#"]}
+		]`,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +200,12 @@ func checkSession(conn net.Conn, manual, drop <-chan struct{}, probe string) err
 				message := packets.NewControlPacket(packets.Publish).(*packets.PublishPacket)
 				message.TopicName, message.Payload = probe, []byte("probe "+probe)
 				err = message.Write(conn)
+				// Adding a template must retain this connection, skip the duplicate
+				// /nexus/initial and leave the manual /# disabled.
+				if probe == "/nexus/initial" {
+					pending["quick/+"] = true
+					probe = "quick/sample"
+				}
 				if err == nil && probe == "/outside" {
 					select {
 					case <-drop:

@@ -10,6 +10,7 @@ import { BrokerManager } from './components/BrokerManager';
 import { BrokerConfiguration } from './components/BrokerConfiguration';
 import { BrokerModal } from './components/BrokerModal';
 import { LibraryManager } from './components/LibraryManager';
+import { TopicTemplates } from './components/TopicTemplates';
 import { Workspace } from './components/Workspace';
 import { Welcome } from './components/Welcome';
 import { Toolbar, type View } from './components/Toolbar';
@@ -20,9 +21,9 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { useConfirm } from './contexts/ConfirmContext';
 import { setSidebarVisibility } from './lib/brokers';
 import { cn } from './lib/utils';
-import type { BrokerConfig } from './types';
+import type { BrokerConfig, SavedTopicTemplate } from './types';
 
-type Modal = { kind: 'broker'; broker?: BrokerConfig; templates?: boolean } | { kind: 'library' | 'configuration' };
+type Modal = { kind: 'broker'; broker?: BrokerConfig } | { kind: 'library' | 'configuration' | 'templates' };
 
 export default function App() {
   const [notice, notify] = useState<Notice | null>(null);
@@ -60,6 +61,14 @@ export default function App() {
 
   function editBroker(broker: BrokerConfig) {
     setModal({ kind: 'broker', broker });
+  }
+
+  function saveTemplate(template: SavedTopicTemplate) {
+    setSavedTopicTemplates(prev => [...prev, template]);
+  }
+
+  function deleteTemplate(id: string) {
+    setSavedTopicTemplates(prev => prev.filter(template => template.id !== id));
   }
 
   async function deleteBroker(broker: BrokerConfig) {
@@ -103,7 +112,7 @@ export default function App() {
               onManage={() => showPage('brokers')}
               onEdit={editBroker}
               onDelete={deleteBroker}
-              onTemplates={() => setModal({ kind: 'broker', broker: session.active, templates: true })}
+              onTemplates={() => setModal({ kind: 'templates' })}
               onOpenLibrary={() => setModal({ kind: 'library' })}
               onExportConfig={config.exportConfig}
               onImportConfig={file => config.importConfig(file, () => {
@@ -163,10 +172,18 @@ export default function App() {
           }}
         />
       )}
+      {modal?.kind === 'templates' && session.active && (
+        <TopicTemplates
+          target={{ session }}
+          templates={config.savedTopicTemplates}
+          onSave={saveTemplate}
+          onDelete={deleteTemplate}
+          onClose={() => setModal(null)}
+        />
+      )}
       <BrokerModal
         isOpen={modal?.kind === 'broker'}
         initialData={modal?.kind === 'broker' ? modal.broker : null}
-        openTemplates={modal?.kind === 'broker' && modal.templates}
         onClose={() => setModal(null)}
         onSave={session.saveBroker}
         savedHosts={config.savedHosts}
@@ -176,8 +193,8 @@ export default function App() {
         onSaveCredential={cred => setSavedCredentials(prev => [...prev, cred])}
         onDeleteCredential={id => setSavedCredentials(prev => prev.filter(c => c.id !== id))}
         savedTopicTemplates={config.savedTopicTemplates}
-        onSaveTopicTemplate={template => setSavedTopicTemplates(prev => [...prev, template])}
-        onDeleteTopicTemplate={id => setSavedTopicTemplates(prev => prev.filter(template => template.id !== id))}
+        onSaveTopicTemplate={saveTemplate}
+        onDeleteTopicTemplate={deleteTemplate}
       />
       <LibraryManager
         isOpen={modal?.kind === 'library'}

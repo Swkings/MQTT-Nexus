@@ -9,13 +9,13 @@ import {
 } from '../lib/brokerForm';
 import { FormDialog } from './FormDialog';
 import { fieldClass, labelClass, LibraryList, PasswordField, TopicFilters } from './LibraryFields';
+import { TemplateSelect, TopicTemplates } from './TopicTemplates';
 
 interface BrokerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (broker: BrokerConfig | Omit<BrokerConfig, 'id'>) => void;
   initialData?: BrokerConfig | null;
-  openTemplates?: boolean;
   savedHosts: SavedHost[];
   onSaveHost: (host: SavedHost) => void;
   onDeleteHost: (id: string) => void;
@@ -35,14 +35,16 @@ function BrokerEditor(props: BrokerModalProps) {
   const { onClose, onSave, initialData, savedHosts, savedCredentials, savedTopicTemplates } = props;
   const [draft, setDraft] = useState(() => brokerDraft(initialData, !!desktop));
   const [error, setError] = useState('');
-  const [picker, setPicker] = useState<LibraryKind | null>(props.openTemplates ? 'topics' : null);
-  const [appliedTemplate, setAppliedTemplate] = useState('');
+  const [picker, setPicker] = useState<LibraryKind | null>(null);
+  const [appliedId, setAppliedId] = useState('');
+  const applied = savedTopicTemplates.find(item => item.id === appliedId);
+  const selected = applied ?? savedTopicTemplates.find(item => formatFilters(item.topics) === draft.topics);
   const isWebSocket = draft.protocol.startsWith('ws');
 
   const library = {
     hosts: { label: 'Hosts', items: savedHosts, remove: props.onDeleteHost },
     credentials: { label: 'Credentials', items: savedCredentials, remove: props.onDeleteCredential },
-    topics: { label: 'Templates', items: savedTopicTemplates, remove: props.onDeleteTopicTemplate },
+    topics: { label: savedTopicTemplates.length ? 'Templates' : 'New template', items: savedTopicTemplates },
   };
 
   function update(changes: Partial<BrokerDraft>) {
@@ -52,20 +54,20 @@ function BrokerEditor(props: BrokerModalProps) {
 
   function applyItem(item: LibraryItem) {
     if ('host' in item) update({ host: item.host });
-    else if ('topics' in item) {
-      update({ topics: formatFilters(item.topics) });
-      setAppliedTemplate(item.alias);
-      requestAnimationFrame(() => document.getElementById('broker-topics')?.focus());
-    }
-    else update({ username: item.username ?? '', password: item.password ?? '' });
+    else if (!('topics' in item)) update({ username: item.username ?? '', password: item.password ?? '' });
     setPicker(null);
   }
 
   function saveItem(item: LibraryItem) {
     if ('host' in item) props.onSaveHost(item);
-    else if ('topics' in item) props.onSaveTopicTemplate(item);
-    else props.onSaveCredential(item);
+    else if (!('topics' in item)) props.onSaveCredential(item);
     setPicker(null);
+  }
+
+  function fillFilters(topics: string, id: string) {
+    update({ topics });
+    setAppliedId(id);
+    requestAnimationFrame(() => document.getElementById('broker-topics')?.focus());
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -91,7 +93,7 @@ function BrokerEditor(props: BrokerModalProps) {
         className="-my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-(--accent) hover:bg-(--accent-soft)"
       >
         <Library className="size-3.5" />
-        {label} <span className="nx-count">{items.length}</span>
+        {label} {kind !== 'topics' && <span className="nx-count">{items.length}</span>}
       </button>
     );
   }
@@ -214,10 +216,20 @@ function BrokerEditor(props: BrokerModalProps) {
               <TopicFilters
                 id="broker-topics"
                 label="Default topic subscriptions"
-                action={libraryButton('topics')}
-                template={appliedTemplate}
+                action={
+                  <div className="flex min-w-0 max-w-full items-center gap-1">
+                    {savedTopicTemplates.length > 0 && (
+                      <div className="min-w-0 max-w-48">
+                        <TemplateSelect templates={savedTopicTemplates} value={selected?.id ?? ''}
+                          onSelect={item => fillFilters(formatFilters(item.topics), item.id)} />
+                      </div>
+                    )}
+                    {libraryButton('topics')}
+                  </div>
+                }
+                template={applied?.alias}
                 value={draft.topics}
-                onChange={topics => { update({ topics }); setAppliedTemplate(''); }}
+                onChange={topics => { update({ topics }); setAppliedId(''); }}
               />
             </section>
           </div>
@@ -230,7 +242,15 @@ function BrokerEditor(props: BrokerModalProps) {
         </form>
       </FormDialog>
 
-      {picker && (
+      {picker === 'topics' ? (
+        <TopicTemplates
+          target={{ draft: draft.topics, selectedId: selected?.id, onUse: fillFilters }}
+          templates={savedTopicTemplates}
+          onSave={props.onSaveTopicTemplate}
+          onDelete={props.onDeleteTopicTemplate}
+          onClose={() => setPicker(null)}
+        />
+      ) : picker && (
         <LibraryPicker
           kind={picker}
           draft={draft}
@@ -246,7 +266,7 @@ function BrokerEditor(props: BrokerModalProps) {
 }
 
 interface LibraryPickerProps {
-  kind: LibraryKind;
+  kind: Exclude<LibraryKind, 'topics'>;
   draft: BrokerDraft;
   items: LibraryItem[];
   onSelect: (item: LibraryItem) => void;
@@ -258,8 +278,8 @@ interface LibraryPickerProps {
 function LibraryPicker({ kind, draft, items, onSelect, onSave, onDelete, onClose }: LibraryPickerProps) {
   const [alias, setAlias] = useState('');
   const [error, setError] = useState('');
-  const label = { hosts: 'host', credentials: 'credentials', topics: 'topic template' }[kind];
-  const title = { hosts: 'Saved hosts', credentials: 'Saved credentials', topics: 'Topic templates' }[kind];
+  const label = kind === 'hosts' ? 'host' : 'credentials';
+  const title = kind === 'hosts' ? 'Saved hosts' : 'Saved credentials';
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -271,11 +291,6 @@ function LibraryPicker({ kind, draft, items, onSelect, onSave, onDelete, onClose
   return (
     <FormDialog title={title} icon={Library} onClose={onClose} className="max-w-md">
       <div className="min-h-0 overflow-y-auto">
-        {kind === 'topics' && (
-          <p className="px-4 pt-4 text-xs leading-5 text-(--text-secondary)">
-            Choose a template to replace the filters in this connection. Review them before saving.
-          </p>
-        )}
         <div className="max-h-[40dvh] overflow-y-auto px-3 py-1">
           <LibraryList items={items} onSelect={onSelect} onDelete={onDelete} action="Use" />
         </div>

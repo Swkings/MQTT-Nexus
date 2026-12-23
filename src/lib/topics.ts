@@ -25,6 +25,27 @@ export function subscriptionPlan(saved: string[] = []) {
   return { automatic, manual, invalid };
 }
 
+export function templatePlan(
+  filters: string[], saved: string[], active: string[], mode: 'add' | 'replace', enabled: string[] = [],
+) {
+  const { automatic, manual, invalid } = subscriptionPlan(filters);
+  const replace = mode === 'replace';
+  const next = [...new Set(replace ? filters : [...saved, ...filters])];
+  const previous = new Set(saved);
+  const current = new Set(active);
+  const selected = new Set(next);
+  // A replacement starts a clean connection. Manual choices only apply to the current session.
+  const subscribe = replace ? automatic : [
+    ...automatic, ...manual.filter(topic => enabled.includes(topic)),
+  ].filter(topic => !current.has(topic));
+  return {
+    valid: filters.length > 0 && !invalid.length,
+    next, subscribe, manual, invalid,
+    added: next.filter(topic => !previous.has(topic)),
+    removed: saved.filter(topic => !selected.has(topic)),
+  };
+}
+
 export function matchesTopicFilter(filter: string, topic: string) {
   const levels = filter.split('/');
   const parts = topic.split('/');
