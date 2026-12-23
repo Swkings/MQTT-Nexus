@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Install the working tree for the current user without reusing release artifacts.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-  lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
+  lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync,
+  symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
@@ -20,6 +21,7 @@ export function installPaths(platform = process.platform, env = process.env, hom
       return {
         app: join(data, pkg.name, 'app'),
         launcher: join(data, 'applications', pkg.name + '.desktop'),
+        command: join(home, '.local', 'bin', pkg.name),
         executable: pkg.name,
         resources: 'resources',
       };
@@ -96,6 +98,33 @@ function verifyApp(app, paths) {
   }
 }
 
+function installCommand({ command, app, executable }) {
+  const target = join(app, executable);
+  const bin = dirname(command);
+  const existing = lstatSync(command, { throwIfNoEntry: false });
+  if (existing) {
+    // The path stays the same when the whole app directory is replaced.
+    if (existing.isSymbolicLink() && resolve(bin, readlinkSync(command)) === target) return false;
+    throw new Error(`Unmanaged command at ${command}. Move it before installing.`);
+  }
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(target, command);
+  return true;
+}
+
+function reportCommand(command) {
+  console.log(`Command: ${command}`);
+  const check = spawnSync('/bin/sh', [
+    '-c', 'test "$(command -v "$1")" -ef "$2"', 'sh', pkg.name, command,
+  ], { stdio: 'ignore' });
+  if (check.status !== 0) {
+    console.warn('Your PATH does not select this installation. Run the following line and add it to your shell profile.');
+    console.warn('export PATH="$HOME/.local/bin:$PATH"');
+  } else {
+    console.log('If your shell cached an older command, run "hash -r" or open a new terminal.');
+  }
+}
+
 export function activate(paths, built, shortcut) {
   verifyApp(built, paths);
   const launcher = shortcut && lstatSync(paths.launcher, { throwIfNoEntry: false });
@@ -111,10 +140,13 @@ export function activate(paths, built, shortcut) {
   }
   try {
     renameSync(built, paths.app);
+    let createdCommand = false;
     try {
+      if (paths.command) createdCommand = installCommand(paths);
       if (shortcut) renameSync(shortcut, paths.launcher);
     } catch (error) {
       renameSync(paths.app, built);
+      if (createdCommand) unlinkSync(paths.command);
       throw error;
     }
   } catch (error) {
@@ -141,6 +173,7 @@ function install() {
     const updating = activate(paths, built, shortcut);
     console.log(`${updating ? 'Updated' : 'Installed'} MQTT Nexus ${pkg.version} at ${paths.app}`);
     if (paths.launcher) console.log(`Launcher: ${paths.launcher}`);
+    if (paths.command) reportCommand(paths.command);
   } finally {
     if (shortcut) rmSync(shortcut, { force: true });
     rmSync(stage, { recursive: true, force: true });

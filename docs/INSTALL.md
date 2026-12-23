@@ -41,9 +41,13 @@ task install
 
 | 系统 | 默认安装路径 | 启动位置 |
 | --- | --- | --- |
-| Linux | `$XDG_DATA_HOME/mqtt-nexus/app`，默认在 `~/.local/share` 下 | 应用菜单 |
+| Linux | `$XDG_DATA_HOME/mqtt-nexus/app`，默认在 `~/.local/share` 下 | 应用菜单或终端执行 `mqtt-nexus` |
 | macOS | `~/Applications/MQTT Nexus.app` | 用户的应用程序目录 |
 | Windows | `%LOCALAPPDATA%\Programs\mqtt-nexus-local` | 开始菜单中的 MQTT Nexus (Local) |
+
+Linux 下，`task install` 会创建 `~/.local/bin/mqtt-nexus`，链接到本次安装的程序。后续更新沿用这个链接。安装程序会保留系统包和 Shell 配置，遇到同名的其他文件或链接时会停止并提示冲突。
+
+如果当前终端仍启动旧版，在 Bash 中运行 `hash -r` 清除缓存，再用 `command -v mqtt-nexus` 检查路径。如果结果仍指向系统目录或找不到命令，执行 `export PATH="$HOME/.local/bin:$PATH"`，并将这行加入 Shell 启动文件。
 
 也可以直接运行 `./scripts/install.sh` 或 `scripts\install.bat`。脚本先执行 `npm ci`，再安装桌面版。传入 `--web` 可仅构建网页，传入 `--skip-build` 可仅安装前端依赖。
 

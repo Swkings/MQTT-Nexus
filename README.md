@@ -117,6 +117,8 @@ On Linux the native program is `release/mqtt-nexus`. Packaging produces DEB and 
 
 Packaged builds check GitHub Releases when you click **Check for updates**. If a newer version is available the app opens its download page for manual installation. The previous auto-installer and update metadata are no longer used. For user-level source installations, close the app, update the checkout and run `task install`. Desktop errors are logged to `~/.mqtt-nexus/main.log`.
 
+On Linux, `task install` links `~/.local/bin/mqtt-nexus` to the installed app. Keep `~/.local/bin` ahead of `/usr/bin` in `PATH`. If Bash still opens an older copy, run `hash -r` and check `command -v mqtt-nexus`.
+
 The upload command requires an authenticated GitHub CLI. After reviewing the dry run, `npm run release:upload` creates a missing release or replaces matching assets on the release for the version in `package.json`. No build or installation command publishes anything.
 
 ---
