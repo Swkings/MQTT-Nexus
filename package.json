@@ -1,7 +1,7 @@
 {
   "name": "mqtt-nexus",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "MQTT Nexus - MQTT Desktop Client",
   "author": {
     "name": "MQTT Nexus Team",
