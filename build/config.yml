@@ -11,7 +11,7 @@ dev_mode:
   log_level: warn
   debounce: 750
   ignore:
-    dir: [.git, node_modules, dist, dist-electron, release, bin]
+    dir: [.git, node_modules, dist, release, bin]
     watched_extension: ['*.go', 'go.mod']
     git_ignore: true
   executes:

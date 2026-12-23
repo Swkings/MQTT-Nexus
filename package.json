@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "icons": "node scripts/generate-icons-from-css.js && node scripts/generate-icns-simple.js",
+    "icons": "node scripts/generate-icons.js",
     "desktop:dev": "wails3 dev",
     "desktop:build": "node scripts/build-app.js",
     "desktop:package": "node scripts/build-app.js --package",

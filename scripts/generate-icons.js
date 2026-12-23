@@ -1,208 +1,82 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCanvas } from 'canvas';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT_DIR = path.resolve(__dirname, '..');
-const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
-const ICONS_DIR = path.join(PUBLIC_DIR, 'icons');
+const windowsSizes = [16, 24, 32, 48, 64, 128, 256];
+const macSizes = [
+  [16, 'icp4'], [32, 'icp5'], [64, 'icp6'], [128, 'icp7'],
+  [256, 'icp8'], [512, 'icp9'], [1024, 'ic10'],
+];
 
-// 确保目录存在
-if (!fs.existsSync(PUBLIC_DIR)) {
-  fs.mkdirSync(PUBLIC_DIR, { recursive: true });
-}
-
-if (!fs.existsSync(ICONS_DIR)) {
-  fs.mkdirSync(ICONS_DIR, { recursive: true });
-}
-
-// 绘制 Activity 图标（心电图线条）
-function drawActivityIcon(canvas, size) {
+function renderPng(size) {
+  const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d');
-  const padding = size * 0.15;
-  const iconSize = size - padding * 2;
-  
-  // 创建渐变背景（与应用中相同：from-cyan-500 to-purple-600）
+  const side = size * 0.8;
+  const padding = (size - side) / 2;
   const gradient = ctx.createLinearGradient(padding, padding, size - padding, size - padding);
-  gradient.addColorStop(0, '#06b6d4');  // cyan-500
-  gradient.addColorStop(1, '#9333ea');  // purple-600
-  
-  // 绘制圆角矩形背景
-  const radius = iconSize * 0.25;
-  ctx.beginPath();
-  ctx.moveTo(padding + radius, padding);
-  ctx.lineTo(size - padding - radius, padding);
-  ctx.quadraticCurveTo(size - padding, padding, size - padding, padding + radius);
-  ctx.lineTo(size - padding, size - padding - radius);
-  ctx.quadraticCurveTo(size - padding, size - padding, size - padding - radius, size - padding);
-  ctx.lineTo(padding + radius, size - padding);
-  ctx.quadraticCurveTo(padding, size - padding, padding, size - padding - radius);
-  ctx.lineTo(padding, padding + radius);
-  ctx.quadraticCurveTo(padding, padding, padding + radius, padding);
-  ctx.closePath();
+  gradient.addColorStop(0, '#06b6d4');
+  gradient.addColorStop(1, '#9333ea');
+  ctx.roundRect(padding, padding, side, side, size * 0.15);
   ctx.fillStyle = gradient;
   ctx.fill();
-  
-  // 添加阴影效果
-  ctx.shadowColor = 'rgba(6, 182, 212, 0.3)';
-  ctx.shadowBlur = size * 0.1;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = size * 0.05;
-  
-  // 绘制 Activity 线条（心电图波形）
+  ctx.shadowColor = 'rgba(6, 182, 212, 0.2)';
+  ctx.shadowBlur = size * 0.12;
+  ctx.shadowOffsetY = size * 0.06;
+  ctx.fill();
+
+  // Activity waveform in a 24 × 24 viewBox.
+  ctx.shadowColor = 'transparent';
   ctx.strokeStyle = 'white';
-  ctx.lineWidth = Math.max(2, size * 0.06);
+  ctx.lineWidth = Math.max(1.5, size * 0.04);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.shadowColor = 'transparent';
-  
-  const linePadding = iconSize * 0.2;
-  const centerY = size / 2;
-  const amplitude = iconSize * 0.15;
-  
+  const mark = size * 0.6;
+  const start = (size - mark) / 2;
+  const point = value => start + value * (mark / 24);
   ctx.beginPath();
-  ctx.moveTo(padding + linePadding, centerY);
-  
-  // 绘制心电图波形
-  const segments = [
-    { x: 0.15, y: 0 },
-    { x: 0.25, y: 0 },
-    { x: 0.3, y: -amplitude * 0.5 },
-    { x: 0.35, y: amplitude },
-    { x: 0.4, y: -amplitude * 0.8 },
-    { x: 0.45, y: amplitude * 0.3 },
-    { x: 0.5, y: 0 },
-    { x: 0.7, y: 0 },
-    { x: 0.75, y: -amplitude * 0.3 },
-    { x: 0.8, y: 0 },
-    { x: 0.85, y: 0 },
-  ];
-  
-  const startX = padding + linePadding;
-  const endX = size - padding - linePadding;
-  const totalWidth = endX - startX;
-  
-  segments.forEach((seg, i) => {
-    const x = startX + seg.x * totalWidth;
-    const y = centerY + seg.y;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  });
-  
+  ctx.moveTo(point(22), point(12));
+  for (const [x, y] of [
+    [19.52, 12], [17.59, 13.46], [15.24, 21.82], [14.76, 21.82], [9.24, 2.18],
+    [8.76, 2.18], [6.41, 10.54], [4.49, 12], [2, 12],
+  ]) ctx.lineTo(point(x), point(y));
   ctx.stroke();
-  
-  return canvas;
+  return canvas.toBuffer('image/png');
 }
 
-// 生成指定尺寸的图标
-async function generateIcon(size, outputPath) {
-  const canvas = createCanvas(size, size);
-  drawActivityIcon(canvas, size);
-  
-  const buffer = canvas.toBuffer('image/png');
-  fs.writeFileSync(outputPath, buffer);
-  console.log(`✅ 生成：${path.basename(outputPath)} (${size}x${size})`);
-  
-  return buffer;
+function windowsIcon(png) {
+  // ICO stores a six-byte header and a 16-byte directory entry per image.
+  const header = Buffer.alloc(6 + windowsSizes.length * 16);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(windowsSizes.length, 4);
+  let offset = header.length;
+  const images = windowsSizes.map((size, index) => {
+    const entry = 6 + index * 16;
+    header[entry] = header[entry + 1] = size === 256 ? 0 : size;
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(png[size].length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += png[size].length;
+    return png[size];
+  });
+  return Buffer.concat([header, ...images]);
 }
 
-// 生成 Windows ICO 文件
-async function generateIco(iconBuffers, outputPath) {
-  // 简单的 ICO 文件头
-  const icoHeader = Buffer.alloc(6);
-  icoHeader.writeUInt16LE(0, 0); // 保留
-  icoHeader.writeUInt16LE(1, 2); // 类型：1=图标
-  icoHeader.writeUInt16LE(iconBuffers.length, 4); // 图标数量
-  
-  // 目录条目
-  const dirEntrySize = 16;
-  const dirEntries = Buffer.alloc(iconBuffers.length * dirEntrySize);
-  
-  // 图标数据偏移量
-  let dataOffset = 6 + iconBuffers.length * dirEntrySize;
-  
-  for (let i = 0; i < iconBuffers.length; i++) {
-    const size = [16, 24, 32, 48, 64, 128, 256][i] || 256;
-    const dirEntry = dirEntries.slice(i * dirEntrySize, (i + 1) * dirEntrySize);
-    dirEntry.writeUInt8(size >= 256 ? 0 : size, 0); // 宽度
-    dirEntry.writeUInt8(size >= 256 ? 0 : size, 1); // 高度
-    dirEntry.writeUInt8(0, 2); // 颜色数
-    dirEntry.writeUInt8(0, 3); // 保留
-    dirEntry.writeUInt16LE(1, 4); // 颜色平面
-    dirEntry.writeUInt16LE(32, 6); // 位深度
-    dirEntry.writeUInt32LE(iconBuffers[i].length, 8); // 数据大小
-    dirEntry.writeUInt32LE(dataOffset, 12); // 数据偏移
-    
-    dataOffset += iconBuffers[i].length;
-  }
-  
-  // 合并文件
-  const icoFile = Buffer.concat([icoHeader, dirEntries, ...iconBuffers]);
-  fs.writeFileSync(outputPath, icoFile);
-  console.log(`✅ 生成：${path.basename(outputPath)} (Windows)`);
+function icnsBlock(type, data) {
+  // Preserve the four-byte alignment of the original ICNS entries.
+  const block = Buffer.alloc(8 + Math.ceil(data.length / 4) * 4);
+  block.write(type, 0, 'ascii');
+  block.writeUInt32BE(block.length, 4);
+  data.copy(block, 8);
+  return block;
 }
 
-// 主函数
-async function main() {
-  console.log('🎨 开始生成 MQTT Nexus 多平台图标...\n');
-  console.log('📐 图标样式：渐变 Activity (cyan-500 to purple-600)\n');
-  
-  const iconBuffers = [];
-  const sizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
-  
-  // 生成所有尺寸的 PNG
-  for (const size of sizes) {
-    const outputPath = path.join(ICONS_DIR, `icon-${size}x${size}.png`);
-    const buffer = await generateIcon(size, outputPath);
-    iconBuffers.push(buffer);
-  }
-  
-  console.log();
-  
-  // 生成 Windows ICO
-  const icoOutput = path.join(ICONS_DIR, 'icon.ico');
-  await generateIco(iconBuffers.slice(0, 7), icoOutput);
-  
-  // 生成 512x512 默认图标
-  const defaultIcon = path.join(PUBLIC_DIR, 'icon.png');
-  fs.copyFileSync(path.join(ICONS_DIR, 'icon-512x512.png'), defaultIcon);
-  console.log(`✅ 生成：${path.basename(defaultIcon)} (512x512 默认)\n`);
-  
-  // 生成 macOS 需要的各尺寸图标
-  console.log('🍎 生成 macOS 图标集...');
-  const macosSizes = [16, 32, 64, 128, 256, 512, 1024];
-  for (const size of macosSizes) {
-    const src = path.join(ICONS_DIR, `icon-${size}x${size}.png`);
-    const dest = path.join(ICONS_DIR, `icon_${size}.png`);
-    fs.copyFileSync(src, dest);
-    console.log(`✅ 复制：${path.basename(dest)}`);
-  }
-  
-  // 生成 Linux 需要的图标
-  console.log('\n🐧 生成 Linux 图标集...');
-  const linuxSizes = [16, 24, 32, 48, 64, 128, 256, 512];
-  for (const size of linuxSizes) {
-    const src = path.join(ICONS_DIR, `icon-${size}x${size}.png`);
-    const dest = path.join(ICONS_DIR, `${size}x${size}.png`);
-    fs.copyFileSync(src, dest);
-    console.log(`✅ 复制：${path.basename(dest)}`);
-  }
-  
-  console.log('\n✨ 图标生成完成！\n');
-  console.log('📁 输出目录：' + ICONS_DIR);
-  console.log('\n📋 生成的文件:');
-  console.log('   Windows: icon.ico');
-  console.log('   macOS:   icon_*.png (需要转换为 .icns)');
-  console.log('   Linux:   *x*.png');
-  console.log('   通用：icon-*.png');
-  console.log('\n💡 提示:');
-  console.log('   macOS 需要使用 iconutil 将 PNG 转换为 .icns 格式');
-  console.log('   命令：iconutil -c icns icons/ -o icons/icon.icns');
-  console.log('\n🎉 完成!\n');
-}
+const sizes = new Set([...windowsSizes, ...macSizes.map(([size]) => size)]);
+const png = Object.fromEntries([...sizes].map(size => [size, renderPng(size)]));
+const macImages = macSizes.map(([size, type]) => icnsBlock(type, png[size]));
 
-main().catch(console.error);
+const output = new URL('../public/', import.meta.url);
+mkdirSync(new URL('icons/', output), { recursive: true });
+writeFileSync(new URL('icon.png', output), png[512]);
+writeFileSync(new URL('icons/32x32.png', output), png[32]);
+writeFileSync(new URL('icons/icon.ico', output), windowsIcon(png));
+writeFileSync(new URL('icons/icon.icns', output), icnsBlock('icns', Buffer.concat(macImages)));
