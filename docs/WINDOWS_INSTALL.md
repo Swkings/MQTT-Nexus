@@ -18,14 +18,14 @@ wails3 version
 .\scripts\install.bat
 ```
 
-本地安装默认目录为 `%LOCALAPPDATA%\Programs\mqtt-nexus-local`，启动项是 **MQTT Nexus (Local)**。更新前请关闭应用，再执行 `node scripts/install-app.js`。如果只需安装前端依赖，可使用 `.\scripts\install.bat --skip-build`。
+本地安装默认目录为 `%LOCALAPPDATA%\Programs\mqtt-nexus-local`，启动项是 **MQTT Nexus (Local)**。更新前请关闭应用，再执行 `wails3 task install`。如果只需安装前端依赖，可使用 `.\scripts\install.bat --skip-build`。
 
 ## 开发与打包
 
 ```powershell
-npm.cmd run desktop:dev
-npm.cmd run desktop:build
-npm.cmd run desktop:package
+wails3 dev
+wails3 build
+wails3 package
 ```
 
-`desktop:build` 生成便携版。`desktop:package` 额外生成安装程序，需提前安装 NSIS 并将 `makensis.exe` 所在目录加入 PATH。输出文件保存在 `release\` 下。Linux 上安装 NSIS 后也可以通过 `wails3 package GOOS=windows GOARCH=amd64` 交叉构建。
+`wails3 build` 生成 `bin\mqtt-nexus.exe`，可用 `wails3 task run` 启动。`wails3 package` 生成便携版和安装程序并写入 `release\`，需提前安装 NSIS 并将 `makensis.exe` 所在目录加入 PATH。版本来自根目录 [version.yaml](../version.yaml)，可用 `wails3 task version` 确认。Linux 上安装 NSIS 后也可以通过 `wails3 package GOOS=windows GOARCH=amd64` 交叉构建。

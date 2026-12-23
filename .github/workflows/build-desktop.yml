@@ -13,17 +13,11 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
-      - 'build/config.yml'
+      - 'build/**'
+      - 'version.yaml'
       - 'Taskfile.yml'
-      - 'index.html'
-      - 'public/**'
+      - 'frontend/**'
       - 'scripts/**'
-      - 'shared/**'
-      - 'src/**'
-      - 'tests/**'
-      - 'package*.json'
-      - 'tsconfig.json'
-      - 'vite.config.ts'
 
 permissions:
   contents: read
@@ -49,6 +43,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
         run: |
@@ -64,25 +59,45 @@ jobs:
         run: |
           version=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
           go install "github.com/wailsapp/wails/v3/cmd/wails3@$version"
-      - run: npm ci
-      - run: npm test
+      - run: npm --prefix frontend ci
+      - run: wails3 task common:generate:bindings
+      - name: Check committed Wails bindings
+        shell: bash
+        run: test -z "$(git status --porcelain -- frontend/bindings)"
+      - run: npm --prefix frontend test
+      - run: node --test "scripts/tests/*.test.mjs"
       - if: runner.os == 'Linux' && inputs.publish_sha
-        run: npm run desktop:package -- --appimage
+        run: wails3 package APPIMAGE=true
       - if: runner.os != 'Linux' || !inputs.publish_sha
         run: wails3 package
       - run: go test ./...
-      - run: npm run release:upload -- --dry-run
+      - run: node scripts/publish-release.mjs --dry-run
+      - name: Check Windows file versions
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = go run ./scripts/metadata.go -version
+          Get-ChildItem release/MQTT-Nexus-*.exe | ForEach-Object {
+            $info = $_.VersionInfo
+            $actual = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+            if ($actual -ne $version) { throw "$($_.Name) contains $actual, expected $version" }
+          }
       - name: Check native packages
         shell: bash
         run: |
           set -euo pipefail
+          version=$(go run ./scripts/metadata.go -version)
           cd release
           case "$RUNNER_OS" in
             Linux)
+              test "$(./mqtt-nexus --version)" = "$version"
+              test "$(dpkg-deb -f MQTT-Nexus-*.deb Version)" = "$version"
               gzip -dc MQTT-Nexus-*-linux-*.gz | cmp - mqtt-nexus
               dpkg-deb -I MQTT-Nexus-*.deb
               test -s MQTT-Nexus-*.rpm ;;
             macOS)
+              test "$(plutil -extract CFBundleShortVersionString raw 'MQTT Nexus.app/Contents/Info.plist')" = "$version"
+              test "$(plutil -extract CFBundleVersion raw 'MQTT Nexus.app/Contents/Info.plist')" = "$version"
               lipo -archs 'MQTT Nexus.app/Contents/MacOS/MQTT Nexus' | grep -qw arm64
               codesign --verify 'MQTT Nexus.app'
               test -s MQTT-Nexus-*.dmg
@@ -119,6 +134,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -128,6 +146,6 @@ jobs:
           merge-multiple: true
           path: release
       - name: Verify all packages and upload a single release
-        run: node scripts/release.js --artifacts release
+        run: node scripts/release.mjs --artifacts release
         env:
           GH_TOKEN: ${{ github.token }}

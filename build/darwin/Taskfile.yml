@@ -1,0 +1,20 @@
+version: '3'
+
+tasks:
+  build:
+    env:
+      GOOS: darwin
+      GOARCH: '{{.ARCH | default ARCH}}'
+    cmds:
+      - node scripts/build-app.mjs {{if eq .DEV "true"}}--dev{{end}}
+
+  package:
+    env:
+      GOOS: darwin
+      GOARCH: '{{.ARCH | default ARCH}}'
+    cmds:
+      - node scripts/build-app.mjs --package
+
+  run:
+    cmds:
+      - '"./{{.BIN_DIR}}/MQTT Nexus.app/Contents/MacOS/MQTT Nexus"'

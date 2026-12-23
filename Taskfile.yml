@@ -1,81 +1,111 @@
 version: '3'
 
+vars:
+  APP_NAME: mqtt-nexus
+  BIN_DIR: bin
+  GOOS: '{{.GOOS | default OS}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+
 tasks:
-  lint:
-    desc: Type-check the React application
+  dev:
+    desc: Start Wails with Vite and Go hot reload
+    aliases: ['run:app']
     cmds:
-      - npm run lint
-
-  common:dev:frontend:
-    desc: Start the Vite development server
-    aliases: [run]
-    cmds:
-      - npm run dev
-
-  run:app:
-    desc: Start the Wails desktop app in development mode
-    cmds:
-      - npm run desktop:dev
-
-  build:web:
-    desc: Build the React web application
-    cmds:
-      - npm run build
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
   build:
-    desc: Build the native desktop application
-    env:
-      GOOS: '{{.GOOS | default OS}}'
-      GOARCH: '{{.ARCH | default ARCH}}'
+    desc: Build the desktop application in bin/
     cmds:
-      - npm run desktop:build
+      - task: '{{.GOOS}}:build'
 
   package:
-    desc: Build the desktop application and installers
+    desc: Build desktop packages in release/
     aliases: ['build:app']
-    env:
-      GOOS: '{{.GOOS | default OS}}'
-      GOARCH: '{{.ARCH | default ARCH}}'
     cmds:
-      - npm run desktop:package
+      - task: '{{.GOOS}}:package'
+
+  run:
+    desc: Run the desktop binary in bin/
+    cmds:
+      - task: '{{.GOOS}}:run'
+
+  run:web:
+    desc: Start the standalone browser application
+    cmds:
+      - task: common:dev:frontend
+
+  build:web:
+    desc: Build the standalone browser application in frontend/dist/
+    cmds:
+      - task: common:build:frontend
 
   build:app:win:
     desc: Build the Windows executable and NSIS installer
     cmds:
-      - task: package
-        vars: {GOOS: windows}
+      - task: windows:package
 
   build:app:linux:
     desc: Build Linux DEB and RPM packages on Linux
     cmds:
-      - task: package
-        vars: {GOOS: linux}
+      - task: linux:package
 
   build:app:mac:
     desc: Build macOS DMG and ZIP packages on macOS
     cmds:
-      - task: package
-        vars: {GOOS: darwin}
+      - task: darwin:package
+
+  version:
+    desc: Print the application version from version.yaml
+    silent: true
+    cmds:
+      - GOOS={{OS}} GOARCH={{ARCH}} go run ./scripts/metadata.go -version
+
+  lint:
+    desc: Check frontend types and Go code
+    deps: [common:install:frontend:deps]
+    cmds:
+      - npm --prefix frontend run lint
+      - go vet ./...
+
+  test:
+    desc: Run frontend, packaging and Go tests
+    deps: [common:install:frontend:deps]
+    cmds:
+      - npm --prefix frontend test
+      - node --test scripts/tests/*.test.mjs
+      - go test ./...
+
+  test:desktop:
+    desc: Exercise the embedded UI with a temporary profile and a loopback MQTT broker
+    cmds:
+      - task: common:build:frontend
+      - go test -tags "production,smoke" -run TestDesktopSmoke -count=1 .
 
   install:
     desc: Build this checkout and install or update the desktop app for the current user
     aliases: ['install:app', 'update:app']
     cmds:
-      - node scripts/install-app.js
+      - node scripts/install-app.mjs
 
   upload:
-    desc: Upload release assets to GitHub Releases
+    desc: Upload existing release assets. Set CLI_ARGS=--dry-run to preview.
     cmds:
-      - npm run release:upload -- {{.CLI_ARGS}}
+      - node scripts/publish-release.mjs {{.CLI_ARGS}}
 
   release:
-    desc: Build and upload local packages (Linux also builds Windows). Use -- --dry-run to build only.
+    desc: Build and upload local packages (Linux also builds Windows). Set CLI_ARGS=--dry-run to build only.
     env:
       GOARCH: '{{.ARCH | default ARCH}}'
     cmds:
-      - node scripts/release.js {{.CLI_ARGS}}
+      - node scripts/release.mjs {{.CLI_ARGS}}
 
   release:all:
-    desc: Build and publish Linux, Windows and macOS packages with GitHub Actions
+    desc: Publish all desktop platforms with GitHub Actions. Set CLI_ARGS=--dry-run to preview.
     cmds:
-      - node scripts/release.js --all {{.CLI_ARGS}}
+      - node scripts/release.mjs --all {{.CLI_ARGS}}

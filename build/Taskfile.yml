@@ -1,0 +1,37 @@
+version: '3'
+
+tasks:
+  install:frontend:deps:
+    desc: Install locked frontend dependencies
+    dir: frontend
+    run: once
+    method: timestamp
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  generate:bindings:
+    desc: Generate TypeScript bindings for the Go desktop service
+    run: once
+    cmds:
+      - wails3 generate bindings -b -ts -i -noevents
+      - test -s frontend/bindings/github.com/Swkings/MQTT-Nexus/internal/desktop/service.ts
+
+  generate:icons:
+    desc: Render native and browser icons
+    deps: [install:frontend:deps]
+    cmds:
+      - npm --prefix frontend run icons
+
+  build:frontend:
+    desc: Generate native bindings and compile the React application
+    deps: [install:frontend:deps, generate:bindings]
+    cmds:
+      - npm --prefix frontend run build
+
+  dev:frontend:
+    desc: Run Vite in the frontend directory
+    deps: [install:frontend:deps]
+    cmds:
+      - npm --prefix frontend run dev

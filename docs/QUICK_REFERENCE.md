@@ -1,20 +1,22 @@
 # MQTT Nexus 快速参考
 
-先按[安装指南](INSTALL.md)配置环境，在仓库根目录运行命令。
+先按[安装指南](INSTALL.md)配置环境，在仓库根目录运行命令。下表中 `task` 指独立的 Task CLI。Wails 自带的任务运行器也能执行开发和构建任务，例如 `wails3 task install`。两者的[发布预演参数](#发布)写法不同。
 
-| 操作 | npm 或 Node | Task / Wails |
+| 操作 | Task | 其他入口或输出 |
 | --- | --- | --- |
-| 安装前端依赖 | `npm ci` | |
-| 启动桌面开发模式 | `npm run desktop:dev` | `task run:app` 或 `wails3 dev` |
-| 启动独立网页 | `npm run dev` | `task run` |
-| 构建前端 | `npm run build` | `task build:web` |
-| 构建桌面程序 | `npm run desktop:build` | `task build` 或 `wails3 build` |
-| 构建发行包 | `npm run desktop:package` | `task build:app` 或 `wails3 package` |
-| 安装或更新当前用户的桌面版 | `node scripts/install-app.js` | `task install` |
-| 本机打包并上传 | `node scripts/release.js` | `task release` |
-| 云端三平台打包并上传 | `node scripts/release.js --all` | `task release:all` |
-| 预览已有发布文件 | `npm run release:upload -- --dry-run` | `task upload -- --dry-run` |
-| 上传发布文件 | `npm run release:upload` | `task upload` |
+| 安装前端依赖 | `task common:install:frontend:deps` | `npm --prefix frontend ci` |
+| 查看应用版本 | `task version` | 读取根目录 [version.yaml](../version.yaml) |
+| 启动桌面开发模式 | `task dev` 或 `task run:app` | `wails3 dev` |
+| 启动独立网页 | `task run:web` | `npm --prefix frontend run dev` |
+| 刷新绑定并构建前端 | `task build:web` | 输出到 `frontend/dist/` |
+| 构建桌面程序 | `task build` | `wails3 build`，输出到 `bin/` |
+| 启动已构建的桌面程序 | `task run` | 运行 `bin/` 中的程序 |
+| 构建发行包 | `task package` 或 `task build:app` | `wails3 package`，输出到 `release/` |
+| 安装或更新当前用户的桌面版 | `task install` | `node scripts/install-app.mjs` |
+| 本机打包并上传 | `task release` | `node scripts/release.mjs` |
+| 云端三平台打包并上传 | `task release:all` | `node scripts/release.mjs --all` |
+| 预览已有发布文件 | `task upload -- --dry-run` | `node scripts/publish-release.mjs --dry-run` |
+| 上传发布文件 | `task upload` | `node scripts/publish-release.mjs` |
 
 更新前请退出应用。`task install:app` 和 `task update:app` 都是 `task install` 的别名。
 
@@ -46,23 +48,31 @@
 ## 验证
 
 ```bash
-npm run lint
-npm test
-go test ./...
-npm run test:desktop
+task lint
+task test
+go test -race ./...
+task test:desktop
 ```
 
-桌面冒烟测试需要可用的图形环境。独立网页使用 `ws://` 和 `wss://`，桌面版还支持 `mqtt://` 和 `mqtts://`。
+`task lint` 检查 TypeScript 类型并运行 `go vet`，`task test` 覆盖前端、安装发布脚本和 Go 测试。桌面冒烟测试需要可用的图形环境。独立网页使用 `ws://` 和 `wss://`，桌面版还支持 `mqtt://` 和 `mqtts://`。
 
 ## 发布
 
-先用 `gh auth login` 登录，确认 `package.json` 版本并将要发布的提交推送到 GitHub。两条发布命令都以 `v<版本>` 为标签，向 `Swkings/MQTT-Nexus` 上传本次产物及 `SHA256SUMS`。同名文件会被替换。已有标签指向其他提交时会停止。命令不会自动提交或推送分支。
+应用版本只在仓库根目录的 `version.yaml` 中维护。将 `version` 设为不带 `v` 前缀的 `主版本.次版本.修订号`，用 `task version` 确认。Linux 上执行 `task build` 后，可用 `bin/mqtt-nexus --version` 核对程序内嵌的版本。
+
+**预演前请确认使用的运行器。** Wails 3.0.0 的 `wails3 task` 会忽略 `--` 后的参数，可能导致实际发布。请按下表选择命令。
+
+| 预演操作 | 独立 Task CLI | Wails CLI |
+| --- | --- | --- |
+| 本机打包，上传前停止 | `task release -- --dry-run` | `wails3 task release CLI_ARGS=--dry-run` |
+| 查看云端发布请求 | `task release:all -- --dry-run` | `wails3 task release:all CLI_ARGS=--dry-run` |
+| 查看将上传的文件 | `task upload -- --dry-run` | `wails3 task upload CLI_ARGS=--dry-run` |
+
+实际发布前先用 `gh auth login` 登录，并将要发布的提交推送到 GitHub。下列命令按需任选一条，均以 `v<版本>` 为标签，向 `Swkings/MQTT-Nexus` 上传本次产物及 `SHA256SUMS`。同名文件会被替换。已有标签指向其他提交时会停止。命令不会自动提交或推送分支。
 
 ```bash
-task release -- --dry-run      # 实际打包，在上传前停止
-task release                   # 本机打包并上传
-task release:all -- --dry-run  # 只显示将要触发的工作流
-task release:all               # 触发 GitHub Actions 三平台发布
+task release      # 本机打包并上传
+task release:all  # 触发 GitHub Actions 三平台发布
 ```
 
 - **本机**使用当前工作区，在 `release/v<版本>/` 保存发行包。Linux 默认生成 DEB、RPM、GZ、AppImage 及 Windows 安装版和便携版，Windows 和 macOS 只构建各自平台的包。
@@ -74,5 +84,6 @@ task release:all               # 触发 GitHub Actions 三平台发布
 发布脚本从 `release/` 根目录选取当前版本的桌面发行包。使用 GitHub CLI 登录后再执行上传。目标 Release 不存在时会自动创建，同名文件会被覆盖。发布前可通过 `--version`、`--tag`、`--files` 和 `--dry-run` 检查选中的文件。
 
 ```bash
-npm run release:upload -- --version 2.0.2 --tag v2.0.2 --dry-run
+version=$(task version)
+task upload -- --version "$version" --tag "v$version" --dry-run
 ```

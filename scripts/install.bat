@@ -8,12 +8,12 @@ if "%~1"=="--help" (
 )
 if not "%~1"=="" if not "%~1"=="--web" if not "%~1"=="--skip-build" goto :invalid
 
-call npm ci || exit /b 1
+call npm --prefix frontend ci || exit /b 1
 if "%~1"=="--skip-build" exit /b 0
 if "%~1"=="--web" (
-  call npm run build || exit /b 1
+  call npm --prefix frontend run build || exit /b 1
 ) else (
-  node scripts\install-app.js || exit /b 1
+  node scripts\install-app.mjs || exit /b 1
 )
 exit /b 0
 

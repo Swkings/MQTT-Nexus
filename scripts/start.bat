@@ -6,9 +6,9 @@ if "%~1"=="--help" (
   exit /b 0
 )
 if "%~1"=="--browser" (
-  call npm run dev
+  call npm --prefix frontend run dev
 ) else (
   if not "%~1"=="" if not "%~1"=="--desktop" exit /b 2
-  call npm run desktop:dev
+  wails3 dev
 )
 exit /b %errorlevel%

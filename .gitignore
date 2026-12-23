@@ -1,6 +1,7 @@
 node_modules/
-/build/*
-!/build/config.yml
+/.task/
+/build/linux/appimage/build/
+/build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 /bin/
 /mqtt_nexus_windows_*.syso
 /MQTT-Nexus

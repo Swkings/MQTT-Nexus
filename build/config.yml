@@ -1,3 +1,4 @@
+# Wails configuration schema. The application version lives in ../version.yaml.
 version: '3'
 
 info:
@@ -11,12 +12,17 @@ dev_mode:
   log_level: warn
   debounce: 750
   ignore:
-    dir: [.git, node_modules, dist, release, bin]
-    watched_extension: ['*.go', 'go.mod']
+    dir: [.git, .task, frontend, release, bin]
+    file: ['*_test.go']
+    watched_extension: ['*.go', 'go.mod', 'version.yaml', 'config.yml']
     git_ignore: true
   executes:
+    - cmd: wails3 task common:generate:bindings
+      type: blocking
+    - cmd: wails3 build DEV=true
+      type: blocking
     - cmd: wails3 task common:dev:frontend
       type: background
-    - cmd: go run .
+    - cmd: wails3 task run
       type: primary
       exit_policy: shutdown

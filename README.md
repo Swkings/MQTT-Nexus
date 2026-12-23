@@ -88,11 +88,13 @@ The desktop app runs React 19 in the system WebView. Go handles MQTT connections
 
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
-npm ci
-npm run desktop:dev
+npm --prefix frontend ci
+wails3 dev
 ```
 
-Make sure the Go bin directory is on PATH. The desktop command runs `wails3 dev` with Vite on loopback. Use `npm run desktop:dev -- -port 9246` to select another port. For the standalone browser version use `npm run dev` and open [localhost:3000](http://localhost:3000).
+Put the Go bin directory on PATH and run commands from the repository root. Use `wails3 dev -port 9246` to change the desktop development port. For the standalone browser version, use `npm --prefix frontend run dev` and open [localhost:3000](http://localhost:3000).
+
+The Wails CLI includes a task runner. For example, `task dev` and `wails3 task dev` both start desktop development. Release previews require [different argument syntax](#publishing) for the two runners.
 
 ### Upgrading an existing desktop profile
 
@@ -109,28 +111,35 @@ Profiles named `MQTT Nexus` and `MQTT-Nexus` are also recognized. For another br
 ### Checks
 
 ```bash
-npm run lint
-npm test
+task lint
+task test
 go test -race ./...
-go vet ./...
-npm run test:desktop
+task test:desktop
 ```
 
-The last command needs a graphical session. It opens a Wails window with a temporary profile and a loopback MQTT endpoint, switches theme, loads storage settings, subscribes, publishes, checks live and saved messages and imports a test backup. No external broker is involved.
+`task lint` runs TypeScript checks and `go vet`. `task test` runs frontend, packaging and Go tests. The last command needs a graphical session. It opens a Wails window with a temporary profile and a loopback MQTT endpoint, switches theme, loads storage settings, subscribes, publishes, checks live and saved messages and imports a test backup. No external broker is involved.
 
 ## Build and distribution
 
+The `task` examples below use the standalone Task CLI.
+
 | Command | Result |
 | --- | --- |
-| `npm run build` | Standalone Vite build in `dist/` |
-| `npm run desktop:build` or `wails3 build` | Native program with the compiled React assets embedded |
-| `npm run desktop:package` or `wails3 package` | Native program and installation packages in `release/` |
+| `task run:web` | Start the standalone Vite server |
+| `task build:web` | Refresh Wails bindings and compile React into `frontend/dist/` |
+| `task build` or `wails3 build` | Build a native app in `bin/` with the compiled React assets embedded |
+| `task run` | Launch the existing desktop build from `bin/` |
+| `task package` or `wails3 package` | Build the native app and installers in `release/` |
 | `task install` | Build and install or update the desktop app for the current user. The aliases `task install:app` and `task update:app` still work. |
 | `task release` | Package and upload this checkout. Linux also builds the Windows packages. Append `-- --dry-run` to build without uploading. |
 | `task release:all` | Dispatch the GitHub Actions release for Linux, Windows and macOS. Append `-- --dry-run` to preview the request. |
-| `npm run release:upload -- --dry-run` | Preview release files without contacting GitHub |
+| `task upload -- --dry-run` | Preview release files without contacting GitHub |
 
-On Linux the native program is `release/mqtt-nexus`. Packaging produces DEB and RPM files. Add `-- --appimage` to the npm package command for an AppImage. On Windows, packaging builds a portable executable and an NSIS installer. On macOS it creates an app bundle, ZIP and DMG. See [installation instructions](docs/INSTALL.md) for signing and build tools.
+Linux packaging produces DEB, RPM and a compressed executable. Use `wails3 package APPIMAGE=true` to add an AppImage. On Windows, packaging builds a portable executable and an NSIS installer. On macOS it creates an app bundle, ZIP and DMG. See [installation instructions](docs/INSTALL.md) for signing and build tools.
+
+### Application version
+
+Set `version` in [version.yaml](version.yaml) at the repository root. Use `major.minor.patch` without the `v` prefix. This single value drives the desktop updater, native package metadata, asset names and default release tag. Check the source version with `task version`. On Linux, run `bin/mqtt-nexus --version` after `task build` to check the embedded value.
 
 ### In-app updates
 
@@ -140,7 +149,11 @@ Publish the matching update assets with each release. Linux local and standalone
 
 On Linux, `task install` links `~/.local/bin/mqtt-nexus` to the installed app. Keep `~/.local/bin` ahead of `/usr/bin` in `PATH`. If Bash still opens an older copy, run `hash -r` and check `command -v mqtt-nexus`.
 
-Use an authenticated GitHub CLI and push the intended commit before releasing. Both release tasks target `v<package.json version>`, include `SHA256SUMS` and refuse to replace a tag pointing at another commit. Local packages are saved to `release/v<version>/`. The cloud task returns after dispatch. Follow the run in GitHub Actions. See the [release commands](docs/QUICK_REFERENCE.md#发布) for platform details.
+### Publishing
+
+**Before previewing a release**, check which runner you are using. Wails 3.0.0 ignores arguments after `--`, which can start a real upload. Use `task release -- --dry-run` with the standalone Task CLI. With Wails, use `wails3 task release CLI_ARGS=--dry-run`. The same distinction applies to `release:all` and `upload`.
+
+Use an authenticated GitHub CLI and push the intended commit before releasing. Both release tasks target `v<version>`, include `SHA256SUMS` and refuse to replace a tag pointing at another commit. Local packages are saved to `release/v<version>/`. The cloud task returns after dispatch. Follow the run in GitHub Actions. See the [release commands](docs/QUICK_REFERENCE.md#发布) for platform details.
 
 `task upload` still uploads existing packages from the root of `release/` and replaces matching assets. Ordinary build and installation commands do not publish.
 
@@ -180,13 +193,17 @@ Use an authenticated GitHub CLI and push the intended commit before releasing. B
 
 | Path | Responsibility |
 | --- | --- |
-| `main.go`, `assets_*.go`, `build/config.yml` | Wails window, application lifecycle and frontend asset delivery |
-| `internal/desktop/`, `src/lib/desktop.ts` | Go service, Wails calls and session events |
+| `main.go`, `assets_*.go` | Wails window, application lifecycle and frontend asset delivery |
+| `version.yaml`, `internal/appinfo/` | Application version and shared metadata reader |
+| `Taskfile.yml`, `build/` | Wails configuration, common tasks and platform-specific packaging assets |
+| `internal/desktop/`, `frontend/src/lib/desktop.ts` | Go service, Wails calls and session events |
 | `internal/mqttclient/` | Eclipse Paho Go client, reconnects, command acknowledgements and batched recording |
 | `internal/storage/` | Native JSONL store, live index, history search and retention |
 | `internal/profile/` | Desktop preference persistence and legacy import |
-| `src/`, `shared/` | React, TypeScript, Tailwind CSS, shared types and browser MQTT.js worker storage |
+| `frontend/src/`, `frontend/shared/` | React, TypeScript, Tailwind CSS, shared types and browser MQTT.js worker storage |
+| `frontend/bindings/` | Generated Wails TypeScript bindings. Regenerate with `wails3 generate bindings -b -ts -i -noevents` and commit the output after Go API changes. |
 | `scripts/` | Local installation, packaging and release tooling |
+| `frontend/tests/`, `scripts/tests/` | Frontend and packaging tests |
 
 ## 🤝 Contributing
 

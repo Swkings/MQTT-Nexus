@@ -4,7 +4,7 @@ package main
 
 import "embed"
 
-//go:embed dist
+//go:embed all:frontend/dist
 var assets embed.FS
 
 const devTools = false

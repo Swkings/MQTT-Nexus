@@ -12,13 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Swkings/MQTT-Nexus/internal/appinfo"
 	"github.com/Swkings/MQTT-Nexus/internal/profile"
 	"github.com/eclipse/paho.mqtt.golang/packets"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-//go:embed tests/desktop-smoke.js
+//go:embed frontend/tests/desktop-smoke.js
 var exerciseUI string
 
 // Wails records the process main thread during init. testing runs each test on
@@ -69,10 +70,17 @@ func TestDesktopSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	info, err := appinfo.Read(metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep update checks offline even though the smoke test uses production assets.
+	info.Version = ""
+	info.ProductIdentifier = fmt.Sprintf("com.mqtt-nexus.test%d", os.Getpid())
 	finished := make(chan error)
 	completed := make(chan string, 1)
 	mainThread <- func() {
-		app, window := newDesktop(dir, fmt.Sprintf("com.mqtt-nexus.test%d", os.Getpid()))
+		app, window := newDesktop(dir, info)
 		result := make(chan string, 2)
 		manual := make(chan struct{})
 		drop := make(chan struct{})

@@ -12,8 +12,8 @@ case "${1:-}" in
 esac
 if (( $# > 1 )); then echo 'Expected at most one option.' >&2; exit 2; fi
 
-npm ci
+npm --prefix frontend ci
 case "$mode" in
-  web) npm run build ;;
-  desktop) node scripts/install-app.js ;;
+  web) npm --prefix frontend run build ;;
+  desktop) node scripts/install-app.mjs ;;
 esac

@@ -24,8 +24,10 @@ sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 wails3 version
-npm ci
+npm --prefix frontend ci
 ```
+
+文中的命令从仓库根目录运行。`wails3 task version` 显示根目录 [version.yaml](../version.yaml) 中的应用版本，`wails3 version` 显示 CLI 版本。
 
 ## 安装到当前用户
 
@@ -37,7 +39,7 @@ task install
 
 首次执行会从当前工作区构建并安装桌面版。再次执行会更新程序和快捷方式，保留配置与消息文件。更新仅替换带本地安装标记的应用，包括旧版 `task install:app` 安装的副本。
 
-`task install:app` 和 `task update:app` 仍可使用。未安装 Task 时，可直接执行 `node scripts/install-app.js`。
+`task install:app` 和 `task update:app` 仍可使用。未单独安装 Task 时，可执行 `wails3 task install` 或 `node scripts/install-app.mjs`。
 
 | 系统 | 默认安装路径 | 启动位置 |
 | --- | --- | --- |
@@ -49,7 +51,7 @@ Linux 下，`task install` 会创建 `~/.local/bin/mqtt-nexus`，链接到本次
 
 如果当前终端仍启动旧版，在 Bash 中运行 `hash -r` 清除缓存，再用 `command -v mqtt-nexus` 检查路径。如果结果仍指向系统目录或找不到命令，执行 `export PATH="$HOME/.local/bin:$PATH"`，并将这行加入 Shell 启动文件。
 
-也可以直接运行 `./scripts/install.sh` 或 `scripts\install.bat`。脚本先执行 `npm ci`，再安装桌面版。传入 `--web` 可仅构建网页，传入 `--skip-build` 可仅安装前端依赖。
+也可以直接运行 `./scripts/install.sh` 或 `scripts\install.bat`。脚本先执行 `npm --prefix frontend ci`，再安装桌面版。传入 `--web` 可仅构建网页，传入 `--skip-build` 可仅安装前端依赖。
 
 首次启动前请退出旧版本。桌面版沿用应用配置目录中的 `messages/`，并在首次读取时从旧版本的本地存储导入已保存的配置。新配置文件为 `preferences.json`，可能包含明文连接凭据，备份和分享时请留意。
 
@@ -62,20 +64,21 @@ Linux 下，`task install` 会创建 `~/.local/bin/mqtt-nexus`，链接到本次
 ## 运行与打包
 
 ```bash
-npm run desktop:dev
-npm run desktop:build
-npm run desktop:package
+wails3 dev       # 桌面开发模式
+wails3 build     # 生成独立程序
+wails3 task run  # 启动已构建的程序
+wails3 package   # 生成发行包
 ```
 
-三条命令分别用于开发、生成独立程序和生成发行包。后两条都会先构建 React 页面，然后将页面嵌入 Go 程序。输出在 `release/` 下。
+构建和打包都会刷新 `frontend/bindings/`，编译 React 并将 `frontend/dist/` 嵌入 Go 程序。只开发网页时，用 `npm --prefix frontend run dev` 启动 Vite，用 `npm --prefix frontend run build` 构建网页。
 
-| 系统 | 独立程序 | 发行包 |
+| 系统 | 独立程序（`bin/`） | 发行包（`release/`） |
 | --- | --- | --- |
 | Linux | `mqtt-nexus` | DEB、RPM、单文件更新包 `.gz`，另可选 AppImage |
 | macOS | `MQTT Nexus.app` | ZIP、DMG |
-| Windows | `MQTT-Nexus-Portable-<版本>-<架构>.exe` | NSIS 安装程序 |
+| Windows | `mqtt-nexus.exe` | 便携版 EXE、NSIS 安装程序 |
 
-如需 Linux AppImage，在 Linux 上执行 `npm run desktop:package -- --appimage`。Wails 会额外下载 linuxdeploy。macOS 本地构建使用临时签名，公开发布前需自行处理正式签名和公证。
+如需 Linux AppImage，在 Linux 上执行 `wails3 package APPIMAGE=true`。Wails 会额外下载 linuxdeploy。macOS 本地构建使用临时签名，公开发布前需自行处理正式签名和公证。
 
 ## 常见问题
 
