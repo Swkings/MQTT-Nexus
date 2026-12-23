@@ -143,6 +143,25 @@
       throw new Error('Panel lost its height or draft');
     }
   }
+  async function checkConnectionControls() {
+    const row = '#brokers li[data-connection="connected"]';
+    const fallback = '.nx-titlebar [data-connection="connected"]';
+    const toggle = 'button[aria-controls="brokers"]';
+    await waitFor(row + ' [aria-current="true"]', 'Loopback');
+    await waitFor(row + ' [role="status"]', 'Connected');
+    await waitFor(row + ' [aria-label="Disconnect"]:enabled');
+    await waitFor('.nx-titlebar:not(:has([data-connection]))');
+    await click(toggle);
+    await waitFor(fallback + ' [role="status"]', 'Loopback');
+    await waitFor(fallback + ' [aria-label="Disconnect"]:enabled');
+    await click(toggle);
+    await waitFor('.nx-titlebar:not(:has([data-connection]))');
+    await input('#brokers [aria-label="Search brokers"]', 'no-such-broker');
+    await waitFor(fallback + ' [aria-label="Disconnect"]:enabled');
+    await click('#brokers [aria-label="Clear search"]');
+    await waitFor(row + ' [aria-label="Disconnect"]:enabled');
+    await waitFor('.nx-titlebar:not(:has([data-connection]))');
+  }
   async function checkBrokerManager() {
     const search = '#broker-manager input[type="search"]';
     const toggle = 'input[type="checkbox"][aria-label="Show Loopback in sidebar"]';
@@ -156,7 +175,7 @@
       await input(search, query);
       await click('#broker-manager ' + toggle + (show ? ':not(:checked)' : ':checked'));
       await waitFor(show ? '#brokers ' + disconnect : `#brokers:not(:has(${disconnect}))`);
-      await waitFor('header [aria-label="Disconnect"]:enabled');
+      await waitFor((show ? '#brokers' : '.nx-titlebar') + ' [aria-label="Disconnect"]:enabled');
       if (show) {
         await click('#broker-manager [aria-label="Broker configuration"]');
         const editor = '#broker-configuration textarea[aria-label="Brokers JSON"]';
@@ -298,6 +317,7 @@
     await click('nav [title="Messages"]');
     await click('[aria-label="Connect to Loopback"]');
     await waitFor('[aria-label="Unsubscribe from /nexus/initial"]');
+    await checkConnectionControls();
     await checkPaneWidths();
     await checkTree(['/', '/nexus', '/nexus/initial']);
     await checkSubscriptionPanel();
@@ -354,8 +374,9 @@
     await click('[aria-label="Subscribe to /nexus/+"]');
     await checkSelectedTopics();
     await checkMessage('/mqtt_backend/status');
-    await click('[aria-label="Disconnect Loopback"]');
-    await click('[aria-label="Connect to Loopback"]');
+    await click('#brokers li[data-connection="connected"] [aria-label="Disconnect"]');
+    await waitFor('#brokers li[data-connection="disconnected"] [role="status"]', 'Disconnected');
+    await click('#brokers li[data-connection="disconnected"] [aria-label="Reconnect"]');
     await checkSelectedTopics();
     await click('nav [title="Publish"]');
     await click('[aria-label="Topic source"] button', 'Custom');

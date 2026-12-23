@@ -205,6 +205,15 @@
     box-shadow: 12px 0 30px #0002;
   }
   .nx-side[hidden] { display: none; }
+  [data-connection] {
+    --connection: var(--text-secondary);
+    border-color: color-mix(in srgb, var(--connection) 32%, transparent);
+    background: color-mix(in srgb, var(--connection) 9%, var(--bg-secondary));
+  }
+  [data-connection='connected'] { --connection: var(--success); }
+  [data-connection='connecting'] { --connection: var(--warning); }
+  [data-connection='error'] { --connection: var(--danger); }
+  li[data-connection] { box-shadow: inset 3px 0 var(--connection); }
   .nx-pane-divider {
     position: absolute;
     inset: 0 0 0 auto;

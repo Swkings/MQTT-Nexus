@@ -33,6 +33,7 @@ export default function App() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [view, setView] = useState<View>('messages');
   const [managing, setManaging] = useState(false);
+  const [activeRowVisible, setActiveRowVisible] = useState(false);
   const confirm = useConfirm();
   const config = useConfig(notify);
   const { brokers, theme, setTheme, setSavedCredentials, setSavedHosts, setSavedTopicTemplates } = config;
@@ -90,7 +91,8 @@ export default function App() {
   return (
     <ThemeProvider theme={theme} setTheme={setTheme}>
       <div className="flex h-dvh min-w-0 flex-col overflow-hidden">
-        <Toolbar session={session} view={managing ? 'brokers' : view} onView={showPage} {...panes} />
+        <Toolbar session={session} view={managing ? 'brokers' : view} onView={showPage}
+          activeInSidebar={showBrokers && drawer !== 'topics' && activeRowVisible} {...panes} />
         <main className="relative flex min-h-0 flex-1">
           {drawer && (
             <button
@@ -110,6 +112,7 @@ export default function App() {
             <BrokerSidebar
               brokers={brokers}
               session={session}
+              onActiveVisible={setActiveRowVisible}
               notify={notify}
               onSelect={selectBroker}
               onAdd={addBroker}

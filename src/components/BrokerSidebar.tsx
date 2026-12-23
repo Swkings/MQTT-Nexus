@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Download, HardDrive, Library, Pencil, Plus, Server, Trash2, Upload } from 'lucide-react';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import type { Notify } from '../hooks/useConfig';
@@ -7,6 +7,7 @@ import { isSidebarBroker, matchesBroker } from '../lib/brokers';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
 import { AppUpdates } from './AppUpdates';
+import { BrokerConnection } from './BrokerConnection';
 import { SearchField } from './SearchField';
 import { StorageSettings } from './StorageSettings';
 import { SubscriptionPanel } from './SubscriptionPanel';
@@ -14,6 +15,7 @@ import { SubscriptionPanel } from './SubscriptionPanel';
 interface BrokerSidebarProps {
   brokers: BrokerConfig[];
   session: BrokerSession;
+  onActiveVisible: (visible: boolean) => void;
   onSelect: (broker: BrokerConfig) => void;
   onAdd: () => void;
   onManage: () => void;
@@ -27,7 +29,7 @@ interface BrokerSidebarProps {
 }
 
 export function BrokerSidebar({
-  brokers, session, onSelect, onAdd, onManage, onEdit, onDelete, onTopics, onOpenLibrary, onExportConfig, onImportConfig, notify,
+  brokers, session, onActiveVisible, onSelect, onAdd, onManage, onEdit, onDelete, onTopics, onOpenLibrary, onExportConfig, onImportConfig, notify,
 }: BrokerSidebarProps) {
   const [search, setSearch] = useState('');
   const [storageOpen, setStorageOpen] = useState(false);
@@ -35,6 +37,21 @@ export function BrokerSidebar({
   const { active, status } = session;
   const visible = brokers.filter(isSidebarBroker);
   const filtered = visible.filter(broker => matchesBroker(broker, search));
+
+  // Keep the connection accessible in the toolbar when the selected row is out of view.
+  const trackActiveRow = useCallback((row: HTMLLIElement | null) => {
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    onActiveVisible(true);
+    const observer = new IntersectionObserver(([entry]) => {
+      onActiveVisible(entry.intersectionRatio >= 0.95);
+    }, { threshold: 0.95 });
+    observer.observe(row);
+    return () => {
+      observer.disconnect();
+      onActiveVisible(false);
+    };
+  }, [onActiveVisible]);
 
   return (
     <>
@@ -69,26 +86,22 @@ export function BrokerSidebar({
             const action = selected && session.live ? status === 'connected' ? 'Disconnect' : 'Cancel connection to' : 'Connect to';
             const url = brokerUrl(broker);
             return (
-              <li key={broker.id} className={cn(
-                'group relative flex items-center rounded-lg border',
-                selected ? 'border-(--accent)/25 bg-(--accent-soft)' : 'border-transparent hover:bg-(--bg-tertiary)',
-              )}>
+              <li key={broker.id} ref={selected ? trackActiveRow : undefined}
+                data-connection={selected ? status : undefined}
+                className={cn('group relative flex items-center rounded-lg border', !selected && 'border-transparent hover:bg-(--bg-tertiary)')}>
+                {selected && <BrokerConnection session={session} />}
                 <button
                   onClick={() => onSelect(broker)}
                   className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-2 text-left"
+                  aria-current={selected || undefined}
                   aria-label={`${action} ${broker.name}`}
                   title={`${action} ${broker.name}\n${url}`}
                 >
-                  <span className={cn('relative grid size-8 shrink-0 place-items-center rounded-lg border',
-                    selected ? 'border-transparent bg-(--bg-secondary) text-(--accent)' : 'text-(--text-secondary)')}>
-                    <Server size={16} />
-                    <span className={cn(
-                      'absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-(--bg-secondary)',
-                      selected && status === 'connected' ? 'bg-(--success)' :
-                      selected && status === 'connecting' ? 'bg-(--warning)' :
-                      selected && status === 'error' ? 'bg-(--danger)' : 'bg-(--text-tertiary)',
-                    )} />
-                  </span>
+                  {!selected && (
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg border text-(--text-secondary)">
+                      <Server size={16} />
+                    </span>
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate pr-14 text-[13px] font-semibold">{broker.name}</span>
                     <span className="mt-0.5 block truncate font-mono text-xs tracking-tight text-(--text-secondary)">{url}</span>

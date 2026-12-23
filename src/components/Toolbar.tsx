@@ -1,7 +1,7 @@
-import { History, MessagesSquare, Moon, Network, PanelLeft, Power, Send, Server, Sun } from 'lucide-react';
+import { History, MessagesSquare, Moon, Network, PanelLeft, Send, Server, Sun } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import type { BrokerSession } from '../hooks/useBrokerSession';
-import { cn } from '../lib/utils';
+import { BrokerConnection } from './BrokerConnection';
 import { WindowHeader } from './WindowHeader';
 
 const tabs = [
@@ -21,17 +21,13 @@ interface ToolbarProps {
   onView: (view: Page) => void;
   showBrokers: boolean;
   showTopics: boolean;
+  activeInSidebar?: boolean;
   toggle: (pane: Pane) => void;
 }
 
-export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle }: ToolbarProps) {
+export function Toolbar({ session, view, onView, showBrokers, showTopics, activeInSidebar, toggle }: ToolbarProps) {
   const { theme, setTheme } = useTheme();
-  const { active, status, live, select } = session;
   const nextMode = theme.mode === 'dark' ? 'light' : 'dark';
-  const powerLabel = session.connected ? 'Disconnect' : live ? 'Cancel connection' : 'Reconnect';
-  const statusLabel = {
-    connected: 'Connected', disconnected: 'Disconnected', connecting: 'Connecting…', error: 'Connection failed',
-  }[status];
 
   return (
     <WindowHeader>
@@ -71,21 +67,8 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
           </button>
         ))}
       </nav>
-      <div className="ml-auto flex min-w-0 items-center justify-end gap-1 px-1 last:pr-2 sm:gap-2 sm:last:pr-3">
-        <div role="status" title={active ? `${active.name} · ${statusLabel}` : statusLabel}
-          className="flex min-w-0 items-center gap-2 text-xs font-medium text-(--text-secondary)">
-          <span className={cn('size-[7px] shrink-0 rounded-full',
-            status === 'connected' ? 'bg-(--success)' : status === 'connecting' ? 'bg-(--warning)' :
-            status === 'error' ? 'bg-(--danger)' : 'bg-(--text-tertiary)')} />
-          <span className="truncate max-[680px]:sr-only">{statusLabel}</span>
-          {active && <span className="hidden max-w-[17vw] truncate border-l pl-2 text-(--text-primary) min-[1040px]:block">{active.name}</span>}
-        </div>
-        {active && (
-          <button className="nx-icon" onClick={() => select(active)} title={powerLabel} aria-label={powerLabel}>
-            <Power size={16} />
-          </button>
-        )}
-        <span className="mx-1 hidden h-5 border-l sm:block" />
+      {!activeInSidebar && <BrokerConnection session={session} compact />}
+      <div className="ml-auto flex shrink-0 items-center px-1 last:pr-2 sm:last:pr-3">
         <button
           className="nx-icon"
           onClick={() => setTheme({ ...theme, mode: nextMode })}
