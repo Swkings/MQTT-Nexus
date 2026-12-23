@@ -201,7 +201,7 @@ function SubscriptionControls({
       <label className="flex shrink-0 items-center justify-between gap-1 border-t px-4 py-2 text-xs text-(--text-secondary)">
         Live rows per topic
         <select
-          className="nx-input px-2 py-1 text-xs tabular-nums"
+          className="nx-input py-1 pl-2 text-xs tabular-nums"
           value={messageLimit}
           onChange={event => setMessageLimit(Number(event.target.value))}
         >

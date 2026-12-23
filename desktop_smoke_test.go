@@ -76,11 +76,13 @@ func TestDesktopSmoke(t *testing.T) {
 		result := make(chan string, 2)
 		manual := make(chan struct{})
 		drop := make(chan struct{})
+		history := make(chan struct{}, 2)
 		app.Event.On("smoke:manual", func(*application.CustomEvent) {
 			close(manual)
 			app.Event.Emit("smoke:ready")
 		})
 		app.Event.On("smoke:drop", func(*application.CustomEvent) { close(drop) })
+		app.Event.On("smoke:history", func(*application.CustomEvent) { history <- struct{}{} })
 		app.Event.On("smoke:result", func(event *application.CustomEvent) {
 			result <- fmt.Sprint(event.Data)
 		})
@@ -89,7 +91,7 @@ func TestDesktopSmoke(t *testing.T) {
 			window.ExecJS(exerciseUI)
 		})
 		go func() {
-			if err := echoMQTT(listener, manual, drop); err != nil {
+			if err := echoMQTT(listener, manual, drop, history); err != nil {
 				result <- err.Error()
 				return
 			}
@@ -142,13 +144,13 @@ func TestDesktopSmoke(t *testing.T) {
 }
 
 // Exercise a network drop, explicit topic selection and a manual reconnect.
-func echoMQTT(listener net.Listener, manual, drop <-chan struct{}) error {
+func echoMQTT(listener net.Listener, manual, drop, history <-chan struct{}) error {
 	for _, probe := range []string{"/outside", "/nexus/initial", ""} {
 		conn, err := listener.Accept()
 		if err != nil {
 			return err
 		}
-		err = checkSession(conn, manual, drop, probe)
+		err = checkSession(conn, manual, drop, history, probe)
 		conn.Close()
 		if err != nil {
 			return err
@@ -157,7 +159,7 @@ func echoMQTT(listener net.Listener, manual, drop <-chan struct{}) error {
 	return nil
 }
 
-func checkSession(conn net.Conn, manual, drop <-chan struct{}, probe string) error {
+func checkSession(conn net.Conn, manual, drop, history <-chan struct{}, probe string) error {
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
 	packet, err := packets.ReadPacket(conn)
 	if err != nil {
@@ -226,7 +228,21 @@ func checkSession(conn net.Conn, manual, drop <-chan struct{}, probe string) err
 				return fmt.Errorf("unexpected publish packet %v", p)
 			}
 			published = true
-			err = p.Write(conn)
+			if err := p.Write(conn); err != nil {
+				return err
+			}
+			// Publish only after the WebView has measured the selected row in each order.
+			for _, payload := range []string{"逆序刷新", "顺序刷新"} {
+				select {
+				case <-history:
+					p.Payload = []byte(payload)
+					if err := p.Write(conn); err != nil {
+						return err
+					}
+				case <-time.After(10 * time.Second):
+					return fmt.Errorf("WebView did not request %s", payload)
+				}
+			}
 		case *packets.DisconnectPacket:
 			if len(pending) != 0 || probe == "" && !published {
 				return fmt.Errorf("incomplete session, pending %v, published %t", pending, published)

@@ -34,13 +34,14 @@ Choose **Configuration** to edit the broker list as JSON. Select an entry in the
 
 ### Workspace
 
-- Use the two buttons at the top left to show or hide **Brokers** and **Topic tree**. On smaller screens, the panels open over the workspace.
+- Use the top-left buttons to show or hide **Brokers** and **Topic tree**. Drag each panel's right edge or focus it and press ← or → to adjust its width. Double-click to reset. Widths are kept for the current session. On smaller screens, the panels open over the workspace.
 - **Library → Topics** saves individual MQTT filters or groups. Enter the filters first. A name is optional. Use **Topics** in a broker or the sidebar to search by name or filter, pick one, or **Use all** for a group.
 - **Broker topics** lists the actual filters as you add them. Picking a topic keeps existing rows and leaves new ones unchecked. Check **Auto** to subscribe on connect. Use **Edit as text** to enter filters in bulk. Newly typed filters default to Auto.
 - **Subscriptions → Topics** adds rows to the current broker without reconnecting. Check a row to subscribe and uncheck to stop. Topics picked from the library stay listed when unchecked. A counter such as `1/4` means one of four topics is active.
 - Drag the divider above **Subscriptions** or focus it and use the arrow keys to resize the panel up to half the sidebar. Double-click the divider to reset. Click the heading to collapse or restore it without changing subscriptions.
 - **Manual filters** `#` and `/#` stay unchecked on every connection and reconnect. Check the filter to enable it for this session. Adding a star never activates these two filters. Scoped filters such as `factory/#` and `/device/+/status` restore automatically once enabled. Starring a scoped filter also subscribes when connected.
-- **All topics** shows messages from all subscriptions. Select a topic to compare payloads, filter JSON fields, monitor charts or generate data structures. Pausing the **Recent** panel keeps the latest message and charts live.
+- **Topic tree** shows only topics covered by active subscriptions. Exact subscriptions appear immediately after confirmation. Wildcards show matching topics from the live message index. A topic disappears when its last matching subscription ends.
+- **Messages** shows the topic selected in **Topic tree**. Choose a topic to compare payloads, filter JSON fields, monitor charts or generate data structures. Pausing **Recent** keeps the latest message and charts live.
 - **Publish** keeps the draft when switching tabs on the same broker. It subscribes to the target before sending if no active filter covers it. Switching brokers clears the draft and the live view.
 
 ### Message storage
@@ -57,15 +58,19 @@ The size is a threshold. At 4 KiB per line, a file reaches 1 MiB at 256 messages
 
 For topic `factory/line/temperature` and broker ID `local`, the relative path is `b-local/factory/line/temperature/messages-<time>-<uuid>.jsonl`. Directory names escape unsafe characters, uppercase letters and empty levels to prevent collisions. Very long levels or suffixes use a digest. Each record retains the original topic, broker ID, receive timestamp in milliseconds, QoS and payload. Payloads that are invalid UTF-8 carry `"encoding":"base64"`. Treat the files as sensitive. Clearing browser site data also removes browser logs.
 
-The live view indexes up to 50,000 recent file offsets, with up to 1,000 per topic and a 4 MiB budget for topic names. **Live rows per topic** controls the display. **All topics** shows at most 500 recent records. Each view reads up to 2 MiB at a time or a single larger record. Live search and charts work on this window. **Clear messages** resets the live view. Earlier sessions remain available in their files until expiration.
+The live view indexes up to 50,000 recent file offsets, with up to 1,000 per topic and a 4 MiB budget for topic names. **Live rows per topic** controls the display. Each view reads up to 2 MiB at a time or a single larger record. Live search and charts work on this window. **Clear messages** resets the live view. Earlier sessions remain available in their files until expiration.
 
 ### Search saved messages
 
-Open [**History**](docs/fig/history.png) with or without a broker connection. Choose a saved broker, select a topic from disk or enter its exact name, and choose **Search**. A selected live topic is filled in automatically. The **From** and **To** fields use local time, include the entire final second, and can be left open. Wildcards are only supported for subscriptions.
+Open **History** to browse saved messages, even while disconnected. Search **Broker** by name or address, including brokers hidden from the sidebar. Changing the history broker clears the topic without affecting your live connection or subscriptions.
 
-The arrows page through the most recently written files first, reading each file backwards. Concurrent browser tabs may write overlapping files, so timestamps can overlap at file boundaries. A search freezes the current file lengths. Search again to see messages received since then.
+Choose a **Topic** to load its messages. Type to narrow the list of up to 50 suggestions, or enter a full topic name and press Enter. Saved topics remain searchable after unsubscribing. Selecting a topic in **Topic tree** fills in both fields for the active broker.
 
-Choose 10, 20, 50 or 100 records per page. The display budget is 2 MiB or one larger record. A query keeps the current page and byte offsets for navigation. It reads the selected topic in 64 KiB blocks. When the full time range of a completed file is known, the last message includes `"segmentTime":[minMs,maxMs]`. Searches can skip that file by reading just its tail. Older files without this field remain searchable. You can cancel a long search. If a file expires during pagination, rerun the search.
+Choose **Newest first** or **Oldest first** to change the order across pages. Use **From**, **To** and **Search** to filter by local time. Both endpoints are optional and the final second is inclusive. On narrow screens, choose **Date range** to show the fields.
+
+**Auto-refresh** starts off. Turn it on to check for new messages immediately and every three seconds while History is visible. New messages appear at the bottom in ascending order and at the top in descending order. Expand a message to keep it in place during refresh. Each search freezes page boundaries, so updates can temporarily bring the displayed count above the page size. If a burst or a page boundary leaves a gap, choose **Browse latest** and page back through the saved messages.
+
+Choose 10, 20, 50 or 100 records per page. Each read returns up to 2 MiB or one larger record. The app scans the selected topic in 64 KiB blocks, moving forward or backward through the log files. Concurrent browser tabs can write overlapping files, so timestamps can overlap at page boundaries. When the full time range of a completed file is known, the last message includes `"segmentTime":[minMs,maxMs]`. Searches can skip that file by reading just its tail. Older files without this field remain searchable. You can cancel a long search. If a file expires during pagination, rerun the search.
 
 ## 🖼️ Screenshots
 

@@ -39,15 +39,37 @@ export function hasTopicPathAlias({ alias, topics }: SavedTopicTemplate) {
 }
 
 export function matchesTopicFilter(filter: string, topic: string) {
-  const levels = filter.split('/');
-  const parts = topic.split('/');
-  if (topic.startsWith('$') && ['#', '+'].includes(levels[0])) return false;
+  return matchesLevels(filter.split('/'), topic.split('/'));
+}
+
+function matchesLevels(levels: string[], parts: string[]) {
+  if (parts[0].startsWith('$') && (levels[0] === '#' || levels[0] === '+')) return false;
 
   for (const [index, level] of levels.entries()) {
     if (level === '#') return index === levels.length - 1;
     if (index === parts.length || (level !== '+' && level !== parts[index])) return false;
   }
   return levels.length === parts.length;
+}
+
+// Exact subscriptions are selectable before their first message. Wildcards only
+// uncover concrete names in the live index, which also retains unsubscribed rows.
+export function subscribedTopics(source: string[] | Record<string, number>, subscriptions: string[]) {
+  const names = new Set<string>();
+  const wildcards: string[][] = [];
+  for (const filter of subscriptions) {
+    if (!isValidTopicFilter(filter)) continue;
+    if (/[+#]/.test(filter)) wildcards.push(filter.split('/'));
+    else names.add(filter);
+  }
+  if (!wildcards.length) return names;
+
+  for (const topic of Array.isArray(source) ? source : Object.keys(source)) {
+    if (names.has(topic) || !isValidPublishTopic(topic)) continue;
+    const parts = topic.split('/');
+    if (wildcards.some(levels => matchesLevels(levels, parts))) names.add(topic);
+  }
+  return names;
 }
 
 export interface TopicNode {

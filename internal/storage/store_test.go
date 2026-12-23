@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -168,6 +169,141 @@ func TestRotationAndSnapshots(t *testing.T) {
 	}
 }
 
+func TestHistoryRowIDsSurviveRefresh(t *testing.T) {
+	s := openStore(t, t.TempDir())
+	msg := message("line/temp", "温度", 1)
+	check(t, s.Append([]Message{msg, msg}))
+	files, err := s.segments(topicDir(msg.BrokerID, msg.Topic))
+	check(t, err)
+	if len(files) != 1 {
+		t.Fatalf("expected one segment, got %d", len(files))
+	}
+	base := filepath.Base(files[0].name)
+	secondID := fmt.Sprintf("%s-%d", base, files[0].size/2)
+	q := HistoryQuery{BrokerID: msg.BrokerID, Topic: msg.Topic, Limit: 2}
+	first, err := s.History(q)
+	check(t, err)
+	if len(first.Rows) != 2 || first.Rows[0].ID != secondID || first.Rows[1].ID != base+"-0" {
+		t.Fatalf("expected distinct basename and byte offset IDs for identical records: %+v", first.Rows)
+	}
+	refresh, err := s.History(q)
+	check(t, err)
+	if !reflect.DeepEqual(refresh.Rows, first.Rows) || refresh.Start == nil || first.Start == nil ||
+		refresh.Start.Snapshot == first.Start.Snapshot {
+		t.Fatal("refresh must preserve rows while replacing the cursor snapshot")
+	}
+	check(t, s.Append([]Message{msg}))
+	latest, err := s.History(q)
+	check(t, err)
+	if latest.Next == nil || len(latest.Rows) != 2 || latest.Rows[1].ID != secondID || latest.Rows[0].ID == secondID {
+		t.Fatal("append changed an existing ID or reused it for the new row")
+	}
+	q.Cursor = refresh.Start
+	if _, err := s.History(q); !errors.Is(err, errExpired) {
+		t.Fatalf("previous snapshot should expire, got %v", err)
+	}
+	q.Cursor = latest.Next
+	older, err := s.History(q)
+	check(t, err)
+	if !reflect.DeepEqual(older.Rows, first.Rows[1:]) {
+		t.Fatal("latest cursor must find the displaced row with its original ID")
+	}
+}
+
+func TestHistoryPollingAndForwardPages(t *testing.T) {
+	s := openStore(t, t.TempDir())
+	q := HistoryQuery{BrokerID: "main", Topic: "a", Order: "asc", Limit: 2, From: new(int64(496)), To: new(int64(502))}
+	// The first update closes the file. The second starts a new file with
+	// the same timestamp, so timestamps alone cannot delimit the update.
+	batch := make([]Message, 499)
+	pad := strings.Repeat("x", 2200)
+	for i := range batch {
+		batch[i] = message(q.Topic, pad, int64(i))
+	}
+	check(t, s.Append(batch))
+	first, err := s.History(q)
+	check(t, err)
+	if first.Start == nil || first.Start.End != 0 || first.Next == nil ||
+		len(first.Rows) != 2 || first.Rows[0].Timestamp != 496 || first.Rows[1].Timestamp != 497 {
+		t.Fatal("forward search must start at the oldest matching row")
+	}
+	poll := q
+	poll.Since = first.Snapshot
+	check(t, s.Append([]Message{message("a", "one", 498), message("a", "two", 498)}))
+	added, err := s.History(poll)
+	check(t, err)
+	if added.Snapshot != first.Snapshot || added.Start != nil || added.Next != nil || added.More ||
+		len(added.Rows) != 2 || added.Rows[0].Payload != "two" || added.Rows[1].Payload != "one" {
+		t.Fatalf("new rows across rotation: %+v", added)
+	}
+	check(t, s.Append([]Message{message("a", "three", 502), message("a", "ignored", 503)}))
+	latest, err := s.History(poll)
+	check(t, err)
+	if !latest.More || latest.Next != nil || len(latest.Rows) != 2 || latest.Rows[0].Payload != "three" ||
+		latest.Rows[1].ID != added.Rows[0].ID {
+		t.Fatalf("refresh should show only the latest matching window: %+v", latest)
+	}
+	q.Cursor = first.Next
+	second, err := s.History(q)
+	check(t, err)
+	if second.Next != nil || len(second.Rows) != 1 || second.Rows[0].Timestamp != 498 || second.Rows[0].Payload != pad {
+		t.Fatal("refresh changed the original page boundary")
+	}
+	q.Cursor = nil
+	var rows []LogRow
+	for {
+		page, err := s.History(q)
+		check(t, err)
+		rows = append(rows, page.Rows...)
+		q.Cursor = page.Next
+		if q.Cursor == nil {
+			break
+		}
+	}
+	if len(rows) != 6 || rows[2].ID != second.Rows[0].ID || rows[3].ID != added.Rows[1].ID ||
+		rows[4].ID != added.Rows[0].ID || rows[5].ID != latest.Rows[0].ID {
+		t.Fatal("forward paging must traverse rotated files in order with stable IDs")
+	}
+	if _, err := s.History(poll); !errors.Is(err, errExpired) {
+		t.Fatalf("stale poll should expire, got %v", err)
+	}
+}
+
+func TestHistoryPollEmptySnapshotAndByteLimit(t *testing.T) {
+	s := openStore(t, t.TempDir())
+	q := HistoryQuery{BrokerID: "main", Topic: "a", Limit: 10}
+	empty, err := s.History(q)
+	check(t, err)
+	if empty.Snapshot == "" || empty.Start != nil || len(empty.Rows) != 0 {
+		t.Fatalf("missing empty snapshot: %+v", empty)
+	}
+	q.Since = empty.Snapshot
+	q.Order = "desc"
+	big := strings.Repeat("值\n", 500000)
+	check(t, s.Append([]Message{message("a", "one", 1), message("a", big, 2)}))
+	poll, err := s.History(q)
+	check(t, err)
+	if !poll.More || len(poll.Rows) != 1 || poll.Rows[0].Payload != big {
+		t.Fatal("poll must keep the first oversized row and indicate overflow")
+	}
+	q.Order = "asc"
+	if _, err = s.History(q); !errors.Is(err, errExpired) {
+		t.Fatalf("poll with different order accepted: %v", err)
+	}
+	q.Since = ""
+	first, err := s.History(q)
+	check(t, err)
+	if len(first.Rows) != 1 || first.Rows[0].Payload != "one" || first.Next == nil {
+		t.Fatal("forward byte limit failed")
+	}
+	q.Cursor = first.Next
+	last, err := s.History(q)
+	check(t, err)
+	if last.Next != nil || len(last.Rows) != 1 || last.Rows[0] != poll.Rows[0] {
+		t.Fatal("forward page must preserve the oversized record")
+	}
+}
+
 func TestLegacyFilesAndDamagedRecords(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "b-main", "%41", "%00", "%e6%b8%a9")
@@ -195,6 +331,18 @@ func TestLegacyFilesAndDamagedRecords(t *testing.T) {
 	check(t, err)
 	if second.Next != nil || len(second.Rows) != 1 || second.Rows[0].ID == first.Rows[0].ID {
 		t.Fatal("equal timestamps need stable position IDs")
+	}
+	q.Cursor, q.Order = nil, "asc"
+	oldest, err := s.History(q)
+	check(t, err)
+	if oldest.Next == nil || oldest.Skipped != 1 || !slices.Equal(oldest.Rows, second.Rows) {
+		t.Fatalf("forward legacy page: %+v", oldest)
+	}
+	q.Cursor = oldest.Next
+	newest, err := s.History(q)
+	check(t, err)
+	if newest.Next != nil || newest.Skipped != 1 || !slices.Equal(newest.Rows, first.Rows) {
+		t.Fatalf("forward legacy page with interrupted tail: %+v", newest)
 	}
 	check(t, s.Append([]Message{message(q.Topic, "new", 3)}))
 	data, err := os.ReadFile(name)
@@ -352,6 +500,8 @@ func TestHistoryGuards(t *testing.T) {
 	for _, invalid := range []HistoryQuery{
 		{BrokerID: "main", Topic: "a/+", Limit: 1},
 		{BrokerID: "main", Topic: "a", Limit: 101},
+		{BrokerID: "main", Topic: "a", Limit: 1, Order: "invalid"},
+		{BrokerID: "main", Topic: "a", Limit: 1, Since: "refresh", Cursor: &HistoryCursor{}},
 		{BrokerID: "main", Topic: "a", Limit: 10, From: new(int64(2)), To: new(int64(1))},
 	} {
 		if _, err := s.History(invalid); err == nil {
@@ -369,10 +519,20 @@ func TestHistoryGuards(t *testing.T) {
 	q.BrokerID = "main"
 	snap, ctx, err := s.startSearch(q)
 	check(t, err)
-	s.CancelHistory()
-	err = s.scan(ctx, snap.files[0], q.Cursor.End, q, nil)
+	topics, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.suggestions = cancel
+	s.CancelSearch()
+	if topics.Err() != nil {
+		t.Fatal("cancelling message search interrupted topic discovery")
+	}
+	err = s.scan(ctx, snap.files[0], 0, q.Cursor.End, q, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled scan should stop before touching the file: %v", err)
+	}
+	s.CancelHistory()
+	if topics.Err() == nil {
+		t.Fatal("full cancellation must stop topic discovery")
 	}
 }
 

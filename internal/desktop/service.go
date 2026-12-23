@@ -135,7 +135,7 @@ func (s *Service) HistoryTopics(brokerID, search string) ([]string, error) {
 	return s.messages.HistoryTopics(brokerID, search)
 }
 
-func (s *Service) CancelHistory() { s.messages.CancelHistory() }
+func (s *Service) CancelHistory() { s.messages.CancelSearch() }
 
 func (s *Service) OpenFolder() error {
 	settings, err := s.messages.Settings()

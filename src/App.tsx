@@ -14,6 +14,7 @@ import { LibraryPicker } from './components/LibraryPicker';
 import { formatFilters } from './lib/brokerForm';
 import { brokerTopics } from './lib/topics';
 import { Workspace } from './components/Workspace';
+import { PaneDivider } from './components/PaneDivider';
 import { Welcome } from './components/Welcome';
 import { Toolbar, type View } from './components/Toolbar';
 import { useConfig, type Notice } from './hooks/useConfig';
@@ -36,7 +37,7 @@ export default function App() {
   const config = useConfig(notify);
   const { brokers, theme, setTheme, setSavedCredentials, setSavedHosts, setSavedTopicTemplates } = config;
   const session = useBrokerSession(brokers, config.setBrokers, notify);
-  const panes = usePanes(view, !!session.active);
+  const panes = usePanes(managing ? 'brokers' : view, !!session.active);
   const { showBrokers, drawer, closeDrawer } = panes;
 
   useEffect(() => {
@@ -52,7 +53,7 @@ export default function App() {
   }
 
   function selectBroker(broker: BrokerConfig) {
-    showPage(managing ? 'messages' : view);
+    showPage(managing || (view === 'history' && broker.id !== session.active?.id) ? 'messages' : view);
     notify(null);
     session.select(broker);
   }
@@ -103,6 +104,7 @@ export default function App() {
             aria-label="Brokers"
             hidden={!showBrokers}
             inert={drawer === 'topics'}
+            style={{ width: panes.widths.brokers.width }}
             className={cn('nx-side', drawer === 'brokers' && 'floating')}
           >
             <BrokerSidebar
@@ -122,6 +124,7 @@ export default function App() {
                 showPage('messages');
               })}
             />
+            {showBrokers && <PaneDivider pane="brokers" panes={panes} />}
           </aside>
           {managing && (
             <BrokerManager
@@ -147,7 +150,7 @@ export default function App() {
               brokers={brokers}
               session={session}
               view={view}
-              onView={setView}
+              visible={!managing}
               panes={panes}
               welcome={<Welcome brokers={brokers} onSelect={selectBroker} onAdd={addBroker} onEdit={editBroker} />}
             />

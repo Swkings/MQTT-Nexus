@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -21,7 +22,7 @@ import (
 type HistoryCursor struct {
 	Snapshot string `json:"snapshot"`
 	File     int    `json:"file"`
-	End      int64  `json:"end"`
+	End      int64  `json:"end"` // Exclusive end for reverse scans, inclusive start for forward scans.
 }
 
 type HistoryQuery struct {
@@ -30,19 +31,25 @@ type HistoryQuery struct {
 	From     *int64         `json:"from,omitempty"`
 	To       *int64         `json:"to,omitempty"`
 	Limit    int            `json:"limit"`
+	Order    string         `json:"order,omitempty"`
+	Since    string         `json:"since,omitempty"`
 	Cursor   *HistoryCursor `json:"cursor,omitempty"`
 }
 
 type HistoryPage struct {
-	Rows    []LogRow       `json:"rows"`
-	Start   *HistoryCursor `json:"start,omitempty"`
-	Next    *HistoryCursor `json:"next,omitempty"`
-	Skipped int            `json:"skipped"`
+	Snapshot string         `json:"snapshot,omitempty"`
+	Rows     []LogRow       `json:"rows"`
+	Start    *HistoryCursor `json:"start,omitempty"`
+	Next     *HistoryCursor `json:"next,omitempty"`
+	More     bool           `json:"more,omitempty"`
+	Skipped  int            `json:"skipped"`
 }
 
 type snapshot struct {
 	id, key string
 	files   []segment
+	// Set only on the temporary scan used to poll for new records.
+	offsets map[string]int64
 }
 
 var errExpired = errors.New("the history snapshot has expired. Run the search again")
@@ -76,7 +83,26 @@ func (q HistoryQuery) validate() error {
 	if q.Limit < 1 || q.Limit > 100 {
 		return errors.New("page size must be between 1 and 100")
 	}
+	if q.Order != "" && q.Order != "asc" && q.Order != "desc" {
+		return errors.New("invalid history order")
+	}
+	if q.Since != "" && q.Cursor != nil {
+		return errors.New("cannot refresh and page through history at the same time")
+	}
 	return nil
+}
+
+// CancelSearch stops the message scan while the topic tree can still load.
+func (s *Store) CancelSearch() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cancelSearch()
+}
+
+func (s *Store) cancelSearch() {
+	if s.search != nil {
+		s.search()
+	}
 }
 
 func (s *Store) CancelHistory() {
@@ -86,9 +112,7 @@ func (s *Store) CancelHistory() {
 }
 
 func (s *Store) cancelHistory() {
-	if s.search != nil {
-		s.search()
-	}
+	s.cancelSearch()
 	if s.suggestions != nil {
 		s.suggestions()
 	}
@@ -100,31 +124,58 @@ func (s *Store) startSearch(q HistoryQuery) (*snapshot, context.Context, error) 
 	if s.closed() {
 		return nil, nil, fs.ErrClosed
 	}
-	if s.search != nil {
-		s.search()
+	s.cancelSearch()
+	c, since := q.Cursor, q.Since
+	q.Cursor, q.Since = nil, ""
+	if q.Order == "" {
+		q.Order = "desc"
 	}
-	c := q.Cursor
-	q.Cursor = nil
 	key, err := json.Marshal(q)
 	if err != nil {
 		return nil, nil, err
 	}
+	snap := s.snapshot
 	if c != nil {
-		snap := s.snapshot
 		if snap == nil || snap.key != string(key) || snap.id != c.Snapshot ||
 			c.File < 0 || c.File >= len(snap.files) || c.End < 0 || c.End > snap.files[c.File].size {
 			return nil, nil, errExpired
 		}
 	} else {
+		if since != "" && (snap == nil || snap.key != string(key) || snap.id != since) {
+			return nil, nil, errExpired
+		}
 		files, err := s.segments(topicDir(q.BrokerID, q.Topic))
 		if err != nil {
 			return nil, nil, err
 		}
-		s.snapshot = &snapshot{uuid(), string(key), files}
+		if since != "" {
+			// Rotation or a concurrent writer can change a segment's sort position.
+			// Match by name and leave the original page cursors untouched.
+			offsets := make(map[string]int64, len(snap.files))
+			for _, file := range snap.files {
+				offsets[file.name] = file.size
+			}
+			snap = &snapshot{id: since, files: files, offsets: offsets}
+		} else {
+			if q.Order == "asc" {
+				slices.Reverse(files)
+			}
+			snap = &snapshot{id: uuid(), key: string(key), files: files}
+			s.snapshot = snap
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.search = cancel
-	return s.snapshot, ctx, nil
+	return snap, ctx, nil
+}
+
+func (q HistoryQuery) forward() bool { return q.Order == "asc" && q.Since == "" }
+
+func (q HistoryQuery) cursor(id string, file int, start, end int64) *HistoryCursor {
+	if q.forward() {
+		end = start
+	}
+	return &HistoryCursor{Snapshot: id, File: file, End: end}
 }
 
 func (q HistoryQuery) outside(low, high int64) bool {
@@ -141,21 +192,42 @@ func (s *Store) History(q HistoryQuery) (HistoryPage, error) {
 		return page, err
 	}
 	snap, ctx, err := s.startSearch(q)
-	if err != nil || len(snap.files) == 0 {
+	if err != nil {
 		return page, err
 	}
-	page.Start = q.Cursor
-	if page.Start == nil {
-		page.Start = &HistoryCursor{Snapshot: snap.id, End: snap.files[0].size}
+	page.Snapshot = snap.id
+	if len(snap.files) == 0 {
+		return page, nil
+	}
+	cursor := q.Cursor
+	if cursor == nil {
+		cursor = q.cursor(snap.id, 0, 0, snap.files[0].size)
+	}
+	if q.Since == "" {
+		page.Start = cursor
 	}
 	size := 0
-	for i := page.Start.File; i < len(snap.files); i++ {
-		file := snap.files[i]
-		end := file.size
-		if i == page.Start.File {
-			end = page.Start.End
+	for i := cursor.File; i < len(snap.files); i++ {
+		if err := ctx.Err(); err != nil {
+			return page, err
 		}
-		err := s.scan(ctx, file, end, q, func(msg Message, start, stop int64, valid bool) bool {
+		file := snap.files[i]
+		begin, end := snap.offsets[file.name], file.size
+		if i == cursor.File {
+			if q.forward() {
+				begin = cursor.End
+			} else {
+				end = cursor.End
+			}
+		}
+		if begin > end {
+			return HistoryPage{}, errExpired
+		}
+		if begin == end {
+			continue
+		}
+		base := path.Base(file.name)
+		err := s.scan(ctx, file, begin, end, q, func(msg Message, start, stop int64, valid bool) bool {
 			if !valid {
 				page.Skipped++
 				return true
@@ -166,10 +238,14 @@ func (s *Store) History(q HistoryQuery) (HistoryPage, error) {
 			length := int(stop - start)
 			// One matching row of lookahead avoids a trailing empty page.
 			if len(page.Rows) == q.Limit || size > 0 && size+length > viewBytes {
-				page.Next = &HistoryCursor{Snapshot: snap.id, File: i, End: stop}
+				if q.Since != "" {
+					page.More = true
+				} else {
+					page.Next = q.cursor(snap.id, i, start, stop)
+				}
 				return false
 			}
-			id := fmt.Sprintf("%s-%d-%d", snap.id, i, start)
+			id := fmt.Sprintf("%s-%d", base, start)
 			page.Rows = append(page.Rows, LogRow{Message: msg, ID: id, Bytes: length})
 			size += length
 			return true
@@ -177,7 +253,7 @@ func (s *Store) History(q HistoryQuery) (HistoryPage, error) {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, io.EOF) {
 			return HistoryPage{}, errExpired
 		}
-		if err != nil || page.Next != nil {
+		if err != nil || page.Next != nil || page.More {
 			return page, err
 		}
 	}
@@ -186,7 +262,7 @@ func (s *Store) History(q HistoryQuery) (HistoryPage, error) {
 
 type visitRecord func(msg Message, start, end int64, valid bool) bool
 
-func (s *Store) scan(ctx context.Context, seg segment, end int64, q HistoryQuery, visit visitRecord) error {
+func (s *Store) scan(ctx context.Context, seg segment, begin, end int64, q HistoryQuery, visit visitRecord) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -197,7 +273,7 @@ func (s *Store) scan(ctx context.Context, seg segment, end int64, q HistoryQuery
 	defer f.Close()
 	// Trust explicit range markers only. Filesystem times and message clocks
 	// can differ, and older segments do not have a recorded range.
-	if end == seg.size && end >= mib && (q.From != nil || q.To != nil) {
+	if end == seg.size && end-begin >= mib && (q.From != nil || q.To != nil) {
 		var tail [96]byte
 		if _, err := f.ReadAt(tail[:], end-int64(len(tail))); err != nil {
 			return err
@@ -210,7 +286,10 @@ func (s *Store) scan(ctx context.Context, seg segment, end int64, q HistoryQuery
 			}
 		}
 	}
-	return reverseRecords(ctx, f, end, visit)
+	if q.forward() {
+		return forwardRecords(ctx, f, begin, end, visit)
+	}
+	return reverseRecords(ctx, f, begin, end, visit)
 }
 
 func parseRecord(data []byte) (Message, bool) {
@@ -234,9 +313,50 @@ func parseRecord(data []byte) (Message, bool) {
 	}, true
 }
 
+// Read only the frozen section of a file, including a possible final record
+// without a newline. Check cancellation even inside very large payloads.
+func forwardRecords(ctx context.Context, f *os.File, begin, end int64, visit visitRecord) error {
+	reader := bufio.NewReaderSize(io.NewSectionReader(f, begin, end-begin), 64*1024)
+	var line []byte
+	for offset := begin; offset < end; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		part, err := reader.ReadSlice('\n')
+		offset += int64(len(part))
+		switch err {
+		case nil:
+			part = part[:len(part)-1]
+		case bufio.ErrBufferFull:
+			if offset < end {
+				line = append(line, part...)
+				continue
+			}
+		case io.EOF:
+			if offset < end {
+				return err
+			}
+		default:
+			return err
+		}
+		if len(line) > 0 {
+			part = append(line, part...)
+			line = nil
+		}
+		if len(part) > 0 {
+			msg, valid := parseRecord(part)
+			if !visit(msg, begin, begin+int64(len(part)), valid) {
+				break
+			}
+		}
+		begin = offset
+	}
+	return ctx.Err()
+}
+
 // Scan backwards from an exclusive byte boundary. Only a record spanning
 // multiple 64 KiB blocks needs assembly. Embedded JSON newlines are escaped.
-func reverseRecords(ctx context.Context, f *os.File, end int64, visit visitRecord) error {
+func reverseRecords(ctx context.Context, f *os.File, begin, end int64, visit visitRecord) error {
 	var fragments [][]byte
 	record := func(head []byte, start int64) bool {
 		if len(fragments) > 0 {
@@ -251,12 +371,12 @@ func reverseRecords(ctx context.Context, f *os.File, end int64, visit visitRecor
 		msg, valid := parseRecord(head)
 		return visit(msg, start, end, valid)
 	}
-	buf := make([]byte, min(64*1024, end))
-	for offset := end; offset > 0; {
+	buf := make([]byte, min(64*1024, end-begin))
+	for offset := end; offset > begin; {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		block := buf[:min(int64(len(buf)), offset)]
+		block := buf[:min(int64(len(buf)), offset-begin)]
 		offset -= int64(len(block))
 		if _, err := f.ReadAt(block, offset); err != nil {
 			return err
@@ -273,8 +393,8 @@ func reverseRecords(ctx context.Context, f *os.File, end int64, visit visitRecor
 			block = block[:lf]
 			end = start - 1
 		}
-		if offset == 0 && end > 0 {
-			record(block, 0)
+		if offset == begin && end > begin {
+			record(block, begin)
 		} else if len(block) > 0 {
 			fragments = append(fragments, bytes.Clone(block))
 		}
@@ -312,7 +432,7 @@ func (s *Store) HistoryTopics(brokerID, search string) ([]string, error) {
 		var topic string
 		if strings.Contains(relative, "~") {
 			// Hashed path levels cannot be decoded. Recover the original name from disk.
-			err := s.scan(ctx, segment{name: name, size: info.Size()}, info.Size(), HistoryQuery{},
+			err := s.scan(ctx, segment{name: name, size: info.Size()}, 0, info.Size(), HistoryQuery{},
 				func(msg Message, _, _ int64, valid bool) bool {
 					if valid && msg.BrokerID == brokerID && topicDir(brokerID, msg.Topic) == dir {
 						topic = msg.Topic

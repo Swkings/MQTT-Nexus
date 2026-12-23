@@ -5,8 +5,9 @@ import type { usePanes } from '../hooks/usePanes';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
 import type { View } from './Toolbar';
-import { HistoryView } from './HistoryView';
+import { HistoryView, type HistoryTarget } from './HistoryView';
 import { TopicTree } from './TopicTree';
+import { PaneDivider } from './PaneDivider';
 import { TopicView } from './TopicView';
 import { PublishPanel, type PublishTarget } from './PublishPanel';
 
@@ -14,36 +15,37 @@ interface WorkspaceProps {
   brokers: BrokerConfig[];
   session: BrokerSession;
   view: View;
-  onView: (view: View) => void;
+  visible: boolean;
   panes: ReturnType<typeof usePanes>;
   welcome: ReactNode;
 }
 
-export function Workspace({ brokers, session, view, onView, panes, welcome }: WorkspaceProps) {
+export function Workspace({ brokers, session, view, visible, panes, welcome }: WorkspaceProps) {
   const { active, messages, clearMessages, selectedTopic, setSelectedTopic, errorMsg } = session;
   const { showTopics, drawer, closeDrawer } = panes;
+  // The narrow-screen drawer unmounts on selection. Keep its filter with the broker.
+  const [topicSearch, setTopicSearch] = useState('');
+  const [history, setHistory] = useState<HistoryTarget>();
+  const historyTarget = history && brokers.some(broker => broker.id === history.brokerId)
+    ? history : { brokerId: active?.id ?? brokers[0]?.id ?? '', topic: selectedTopic ?? '' };
   const [target, setTarget] = useState<PublishTarget>({ custom: true, existing: '', draft: '' });
   const publishTopic = target.custom ? target.draft : target.existing;
-  const [historySelectionId, setHistorySelectionId] = useState(0);
+  const treeTopic = view === 'history'
+    ? (historyTarget.brokerId === active?.id ? historyTarget.topic : null)
+    : view === 'publish' ? publishTopic : selectedTopic;
 
   const { setViewTopic } = session;
   useLayoutEffect(() => {
-    if (view === 'history') setViewTopic(undefined);
-    else setViewTopic(view === 'messages' ? selectedTopic : publishTopic || null);
+    setViewTopic(view === 'history' ? null : view === 'messages' ? selectedTopic : publishTopic || null);
   }, [view, selectedTopic, publishTopic, setViewTopic]);
 
   // Only explicit selection redirects the composer. Incoming traffic must not change its target.
-  const selectTopic = useCallback((topic: string | null) => {
+  const selectTopic = useCallback((topic: string) => {
     closeDrawer();
     setSelectedTopic(topic);
-    if (view === 'history' && topic !== null) {
-      // History can be edited independently, so reselecting the same tree row matters.
-      setHistorySelectionId(id => id + 1);
-      return;
-    }
-    if (topic === null) onView('messages');
-    else setTarget(previous => ({ ...previous, custom: false, existing: topic }));
-  }, [closeDrawer, onView, setSelectedTopic, view]);
+    if (active) setHistory({ brokerId: active.id, topic });
+    if (view !== 'history') setTarget(previous => ({ ...previous, custom: false, existing: topic }));
+  }, [active, closeDrawer, setSelectedTopic, view]);
 
   return (
     <>
@@ -51,18 +53,23 @@ export function Workspace({ brokers, session, view, onView, panes, welcome }: Wo
         id="topics"
         aria-label="Topic tree"
         hidden={!showTopics}
+        style={{ width: panes.widths.topics.width }}
         className={cn('nx-side topics', drawer === 'topics' && 'floating')}
       >
         {showTopics && (
           <TopicTree
+            subscriptions={session.subscriptions}
+            search={topicSearch}
+            onSearch={setTopicSearch}
             messageCounts={session.messageCounts}
             topicNames={session.topicNames}
-            selectedTopic={view === 'publish' ? publishTopic || null : selectedTopic}
+            selectedTopic={treeTopic || null}
             onSelectTopic={selectTopic}
             favorites={active?.favoriteTopics ?? []}
             onFavorite={session.favorite}
           />
         )}
+        {showTopics && <PaneDivider pane="topics" panes={panes} />}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col" inert={!!drawer}>
         {errorMsg && (
@@ -72,13 +79,20 @@ export function Workspace({ brokers, session, view, onView, panes, welcome }: Wo
         )}
         {view === 'history' && (
           <div className="min-h-0 flex-1">
-            <HistoryView brokers={brokers} brokerId={active?.id} topic={selectedTopic} selectionId={historySelectionId} />
+            <HistoryView
+              brokers={brokers}
+              target={historyTarget}
+              onTarget={setHistory}
+              liveTopics={active?.id === historyTarget.brokerId ? session.topicNames : undefined}
+              visible={visible}
+            />
           </div>
         )}
         {view === 'messages' && (
           <div className="min-h-0 flex-1">
             {active
-              ? <TopicView topic={selectedTopic} messages={messages} onClear={clearMessages} onSelectTopic={selectTopic} />
+              ? <TopicView topic={selectedTopic} messages={messages} onClear={clearMessages}
+                  onShowTopics={showTopics ? undefined : () => panes.toggle('topics')} />
               : welcome}
           </div>
         )}

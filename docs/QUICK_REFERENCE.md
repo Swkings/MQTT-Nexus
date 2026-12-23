@@ -22,13 +22,23 @@
 
 `task build:app:linux` 和 `task build:app:mac` 在对应系统上运行。`task build:app:win` 优先使用 PATH 中的 `makensis`。Debian/Ubuntu 缺少 NSIS 时，脚本会通过 APT 下载并解压到临时目录。更多细节见 [Windows 安装指南](WINDOWS_INSTALL.md)。
 
-## 订阅
+## 侧栏与订阅
 
+- 拖动 **Brokers** 或 **Topic tree** 的右边缘可分别调整宽度，聚焦分隔条后也可按 ←、→ 调整。双击恢复默认宽度。宽度在本次运行期间保留。
 - 点击左栏 **Subscriptions** 的标题可折叠或展开。拖动上沿或聚焦后按 ↑、↓ 调整高度，最多占左栏的一半。双击分隔条恢复默认高度。
 - 在 **Library → Topics** 中填入实际 Topic，可选填名称。在 **Topics** 选择器里可以按名称或 Topic 搜索，点选单条，也可以用 **Use all** 选择整组。
 - 新建或编辑 Broker 时，选中的 Topic 会追加到 **Broker topics**，已有条目不会被覆盖。勾选 **Auto** 可在连接时自动订阅。通过 **Edit as text** 批量输入的新条目默认开启 Auto。
 - 从 **Subscriptions → Topics** 选中 Topic 后，在侧栏勾选它才会订阅。取消勾选会停止订阅并保留该行。计数 `1/4` 表示 4 个 Topic 中已订阅 1 个。
 - 普通 Topic 启用后会在下次连接时自动恢复。`#` 和 `/#` 每次连接都需要手动开启，收藏也不会开启这两项。
+
+## 消息与历史
+
+- **Topic tree** 只展示当前已订阅的 Topic。精确订阅在确认后立即显示，通配符订阅展示实时消息中匹配的 Topic。取消订阅后，其他订阅仍覆盖的 Topic 会保留。点选 Topic 可在 **Messages** 查看消息，并自动填入 **History** 的两个选择框。
+- **History** 支持离线查询。按名称或地址搜索 **Broker**，包括侧栏隐藏的连接。切换查询的 Broker 会清空 Topic，不影响实时连接和订阅。
+- 在 **Topic** 中搜索并选择具体路径，或输入完整路径后按 Enter。候选列表最多显示 50 项，输入关键词可继续查找，包括已取消订阅的历史 Topic。
+- 点击 **Newest first** 或 **Oldest first** 切换时间逆序和顺序。设置时间后点击 **Search** 查询，窄屏下先展开 **Date range**。
+- **Auto-refresh** 默认关闭。开启后立即检查新消息，每 3 秒刷新一次，隐藏页面时暂停。展开记录可保持阅读位置，顺序时新消息追加在底部，逆序时插入顶部。
+- 刷新时保留当前页，显示条数可能暂时超过每页设置。若新消息与当前页之间有未展示的记录，可点击 **Browse latest** 从最新记录开始翻页。
 
 ## 验证
 

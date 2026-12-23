@@ -16,14 +16,19 @@ export interface HistoryQuery {
   from?: number;
   to?: number;
   limit: number;
+  order?: 'asc' | 'desc';
   cursor?: HistoryCursor;
+  /** Read only appends since this snapshot without changing its page boundaries. */
+  since?: string;
 }
 
 export interface HistoryPage {
+  snapshot: string;
   rows: LogRow[];
   start?: HistoryCursor;
   next?: HistoryCursor;
   skipped: number;
+  more?: boolean;
 }
 
 type Reader = Pick<MessageLog, 'segments' | 'readBlock' | 'topicFiles'>;
@@ -58,6 +63,10 @@ function validate(query: HistoryQuery) {
   if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 100) {
     throw new Error('Page size must be between 1 and 100.');
   }
+  if (query.order !== undefined && query.order !== 'asc' && query.order !== 'desc') {
+    throw new Error('Invalid history order.');
+  }
+  if (query.since && query.cursor) throw new Error(expired);
 }
 
 function parseRecord(bytes: Uint8Array): ReceivedMessage | undefined {
@@ -72,50 +81,65 @@ function parseRecord(bytes: Uint8Array): ReceivedMessage | undefined {
   return undefined;
 }
 
-// Scan from an exclusive byte offset. Only a single line spanning block boundaries
-// needs assembly. Newlines inside escaped JSON strings are never literal LF bytes.
-async function* reverseRecords(log: Reader, name: string, end: number, signal: AbortSignal) {
-  let offset = end;
+// Scan [low, high) in either direction. Only a line spanning block boundaries
+// needs assembly. Escaped newlines inside JSON strings are never literal LF bytes.
+async function* records(log: Reader, name: string, low: number, high: number, signal: AbortSignal, forward = false) {
+  let offset = forward ? low : high;
+  let boundary = offset;
   const fragments: Uint8Array[] = [];
   let lastYield = Date.now();
 
-  function record(head: Uint8Array, start: number) {
+  function record(part: Uint8Array, start: number, end: number) {
     const length = end - start;
-    let bytes = head;
+    let bytes = part;
     if (fragments.length) {
+      fragments.push(part);
+      if (!forward) fragments.reverse();
       bytes = new Uint8Array(length);
-      bytes.set(head);
-      let pos = head.length;
-      while (fragments.length) {
-        const part = fragments.pop()!;
-        bytes.set(part, pos);
-        pos += part.length;
+      let pos = 0;
+      for (const fragment of fragments) {
+        bytes.set(fragment, pos);
+        pos += fragment.length;
       }
+      fragments.length = 0;
     }
     return { start, end, length, value: parseRecord(bytes) };
   }
 
-  while (offset > 0) {
+  while (forward ? offset < high : offset > low) {
     // Active OPFS handles complete synchronously. Yield for cancellation and MQTT traffic.
     if (Date.now() - lastYield >= 12) {
       await new Promise(resolve => setTimeout(resolve, 0));
       lastYield = Date.now();
     }
     signal.throwIfAborted();
-    const length = Math.min(BLOCK_BYTES, offset);
-    offset -= length;
+    const length = Math.min(BLOCK_BYTES, forward ? high - offset : offset - low);
+    if (!forward) offset -= length;
     const block = await log.readBlock(name, offset, length);
     signal.throwIfAborted();
+    if (forward) {
+      let left = 0;
+      for (let lf = block.indexOf(10); lf !== -1; lf = block.indexOf(10, left)) {
+        const end = offset + lf;
+        if (end > boundary) yield record(block.subarray(left, lf), boundary, end);
+        left = lf + 1;
+        boundary = end + 1;
+      }
+      offset += length;
+      if (offset === high && boundary < high) yield record(block.subarray(left), boundary, high);
+      else if (left < length) fragments.push(block.subarray(left));
+      continue;
+    }
     let right = length;
     while (right > 0) {
       const lf = block.lastIndexOf(10, right - 1);
       if (lf === -1) break;
       const start = offset + lf + 1;
-      if (start < end) yield record(block.subarray(lf + 1, right), start);
+      if (start < boundary) yield record(block.subarray(lf + 1, right), start, boundary);
       right = lf;
-      end = start - 1;
+      boundary = start - 1;
     }
-    if (offset === 0 && end > 0) yield record(block.subarray(0, right), 0);
+    if (offset === low && boundary > low) yield record(block.subarray(0, right), low, boundary);
     else if (right) fragments.push(block.subarray(0, right));
   }
 }
@@ -132,8 +156,12 @@ export class HistoryReader {
 
   constructor(private log: Reader) {}
 
-  cancel() {
+  cancelSearch() {
     this.search?.abort();
+  }
+
+  cancel() {
+    this.cancelSearch();
     this.suggestions?.abort();
   }
 
@@ -151,7 +179,7 @@ export class HistoryReader {
       let topic: string | undefined;
       if (parts.some(part => part.startsWith('~'))) {
         // Very long or deep topics have a hashed path. Recover their original name from disk.
-        for await (const line of reverseRecords(this.log, file.name, file.size, signal)) {
+        for await (const line of records(this.log, file.name, 0, file.size, signal)) {
           if (line.value?.brokerId === brokerId) {
             topic = line.value.topic;
             break;
@@ -169,13 +197,14 @@ export class HistoryReader {
   }
 
   private async getSnapshot(query: HistoryQuery, signal: AbortSignal) {
-    const { brokerId, topic, from, to, cursor } = query;
-    const key = JSON.stringify([brokerId, topic, from, to, query.limit]);
-    if (cursor) {
+    const { brokerId, topic, from, to, cursor, since, order = 'desc' } = query;
+    const key = JSON.stringify([brokerId, topic, from, to, query.limit, order]);
+    if (cursor || since) {
       const snapshot = this.snapshot;
-      if (!snapshot || key !== snapshot.key || snapshot.id !== cursor.snapshot ||
+      if (!snapshot || key !== snapshot.key || snapshot.id !== (since ?? cursor?.snapshot)) throw new Error(expired);
+      if (cursor && (
         !Number.isSafeInteger(cursor.file) || cursor.file < 0 || cursor.file >= snapshot.files.length ||
-        !Number.isSafeInteger(cursor.end) || cursor.end < 0 || cursor.end > snapshot.files[cursor.file].size) {
+        !Number.isSafeInteger(cursor.end) || cursor.end < 0 || cursor.end > snapshot.files[cursor.file].size)) {
         throw new Error(expired);
       }
       return snapshot;
@@ -185,7 +214,7 @@ export class HistoryReader {
     const files = await this.log.segments(folder);
     signal.throwIfAborted();
     // Snapshot only names and lengths. A new append cannot shift any saved page boundary.
-    this.snapshot = { id: crypto.randomUUID(), key, files };
+    this.snapshot = { id: crypto.randomUUID(), key, files: order === 'asc' ? files.reverse() : files };
     return this.snapshot;
   }
 
@@ -194,24 +223,32 @@ export class HistoryReader {
     this.search = newRequest(this.search);
     const { signal } = this.search;
     const snapshot = await this.getSnapshot(query, signal);
-    const { files, id } = snapshot;
-    const result: HistoryPage = { rows: [], skipped: 0 };
+    const { id } = snapshot;
+    const forward = !query.since && query.order === 'asc';
+    const offsets = query.since ? new Map(snapshot.files.map(file => [file.name, file.size])) : undefined;
+    const files = offsets ? await this.log.segments(await topicDirectory(query.brokerId, query.topic)) : snapshot.files;
+    signal.throwIfAborted();
+    const result: HistoryPage = { snapshot: id, rows: [], skipped: 0 };
     if (!files.length) return result;
-    const start = query.cursor ?? { snapshot: id, file: 0, end: files[0].size };
-    result.start = start;
+    const start = query.cursor ?? { snapshot: id, file: 0, end: forward ? 0 : files[0].size };
+    if (!offsets) result.start = start;
     let bytes = 0;
 
     try {
       for (let file = start.file; file < files.length; file++) {
         signal.throwIfAborted();
         const { name, size } = files[file];
-        const end = file === start.file ? start.end : size;
+        const base = name.slice(name.lastIndexOf('/') + 1);
+        const low = forward && file === start.file ? start.end : offsets?.get(name) ?? 0;
+        const end = !forward && file === start.file ? start.end : size;
+        if (low > end) throw new Error(expired);
+        if (low === end) continue;
         // Only trust recorded bounds. Files can be copied and clocks can move backwards.
-        if (end === size && size >= MIB && (query.from !== undefined || query.to !== undefined)) {
+        if (end === size && end - low >= MIB && (query.from !== undefined || query.to !== undefined)) {
           const range = segmentTime(await this.log.readBlock(name, size - 96, 96));
           if (range && (range.max < (query.from ?? -Infinity) || range.min > (query.to ?? Infinity))) continue;
         }
-        for await (const line of reverseRecords(this.log, name, end, signal)) {
+        for await (const line of records(this.log, name, low, end, signal, forward)) {
           const row = line.value;
           if (!row) {
             result.skipped++;
@@ -222,10 +259,11 @@ export class HistoryReader {
             (query.to !== undefined && row.timestamp > query.to)) continue;
           // One matching record of lookahead avoids an empty extra page on exact multiples.
           if (result.rows.length === query.limit || (bytes && bytes + line.length > VIEW_BYTES)) {
-            result.next = { snapshot: id, file, end: line.end };
+            if (offsets) result.more = true;
+            else result.next = { snapshot: id, file, end: forward ? line.start : line.end };
             return result;
           }
-          result.rows.push({ ...row, id: id + '-' + file + '-' + line.start, bytes: line.length });
+          result.rows.push({ ...row, id: base + '-' + line.start, bytes: line.length });
           bytes += line.length;
         }
       }

@@ -55,7 +55,7 @@ export function createStorage(
       return history.page(query);
     },
     historyTopics: (brokerId, search) => history.topics(brokerId, search),
-    async cancelHistory() { history.cancel(); },
+    async cancelHistory() { history.cancelSearch(); },
     clear() {
       flush();
       return log.clear();

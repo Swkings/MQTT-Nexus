@@ -1,30 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Pane, View } from '../components/Toolbar';
+import { paneWidths, type PaneWidths } from '../lib/paneWidths';
 
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const update = () => setMatches(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [query]);
-  return matches;
-}
-
-export function usePanes(view: View, hasBroker: boolean) {
-  const wide = useMedia('(min-width: 760px)');
-  const split = useMedia(view === 'publish' ? '(min-width: 1320px)' : '(min-width: 1040px)');
+export function usePanes(view: View | 'brokers', hasBroker: boolean) {
+  const [viewport, setViewport] = useState(() => window.innerWidth);
+  const [preferred, setPreferred] = useState<PaneWidths>({});
+  const wide = viewport >= 760;
+  const split = viewport >= (view === 'publish' ? 1320 : 1040);
   const [brokers, setBrokers] = useState(true);
   const [topics, setTopics] = useState<boolean>();
   const [drawer, setDrawer] = useState<Pane | null>(null);
   const closeDrawer = useCallback(() => setDrawer(null), []);
+  const showBrokers = wide ? brokers : drawer === 'brokers';
+  const showTopics = split ? topics ?? hasBroker : drawer === 'topics';
+  const widths = paneWidths(viewport, preferred, wide && showBrokers, split && showTopics && view !== 'brokers');
 
+  useEffect(() => {
+    const update = () => setViewport(window.innerWidth);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   useEffect(() => setDrawer(null), [wide, split, view]);
   useEffect(() => {
     if (!drawer) return;
-    const trigger = document.querySelector<HTMLElement>(`[aria-controls="${drawer}"]`);
+    const trigger = document.querySelector<HTMLElement>(`button[aria-controls="${drawer}"]`);
     document.querySelector<HTMLElement>(`#${drawer} input[type="search"]`)?.focus();
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
@@ -48,9 +47,11 @@ export function usePanes(view: View, hasBroker: boolean) {
     }
   }
 
-  return {
-    drawer, toggle, closeDrawer,
-    showBrokers: wide ? brokers : drawer === 'brokers',
-    showTopics: split ? topics ?? hasBroker : drawer === 'topics',
-  };
+  function resize(pane: Pane, width?: number) {
+    const { min, max } = widths[pane];
+    const next = width === undefined ? undefined : Math.min(max, Math.max(min, Math.round(width)));
+    setPreferred(current => current[pane] === next ? current : { ...current, [pane]: next });
+  }
+
+  return { drawer, toggle, closeDrawer, showBrokers, showTopics, widths, resize };
 }

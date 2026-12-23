@@ -94,20 +94,43 @@
     }
     for (const topic of ['/#', '#', 'quick/+', 'other/#']) await unchecked(topic);
   }
+  async function resize(divider, key) {
+    divider.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    await new Promise(requestAnimationFrame);
+  }
+  async function checkPaneWidths() {
+    for (const [selector, label] of [['#brokers', 'brokers'], ['#topics', 'topic tree']]) {
+      const pane = await waitFor(selector);
+      const drawer = pane.hidden;
+      const toggle = 'button[aria-controls="' + pane.id + '"]';
+      if (drawer) await click(toggle);
+      const divider = await waitFor('[role="separator"][aria-orientation="vertical"][aria-label="Resize ' + label + '"]');
+      const width = () => pane.getBoundingClientRect().width;
+      const original = width();
+      await resize(divider, 'Home');
+      const minimum = width();
+      await resize(divider, 'ArrowRight');
+      if (width() <= minimum || Math.abs(width() - Number(divider.getAttribute('aria-valuenow'))) > 1) {
+        throw new Error('Could not widen ' + label);
+      }
+      await resize(divider, 'ArrowLeft');
+      if (width() !== minimum) throw new Error('Could not narrow ' + label);
+      divider.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+      if (width() !== original) throw new Error('Could not reset ' + label + ' width');
+      if (drawer) await click(toggle);
+    }
+  }
   async function checkSubscriptionPanel() {
     const panel = await waitFor('[aria-label="Subscriptions"]');
     const divider = await waitFor('[role="separator"][aria-label="Resize subscriptions"]');
     const height = () => panel.getBoundingClientRect().height;
-    const resize = async key => {
-      divider.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-      await new Promise(requestAnimationFrame);
-    };
-    await resize('End');
+    await resize(divider, 'End');
     const max = height();
     if (max > innerHeight / 2 || max < get('#brokers').clientHeight / 2 - 1) {
       throw new Error('Invalid subscriptions height limit ' + max);
     }
-    await resize('ArrowDown');
+    await resize(divider, 'ArrowDown');
     const adjusted = height();
     if (adjusted >= max) throw new Error('Subscriptions did not shrink');
     await input('[aria-label="Topic filter"]', '/draft/+');
@@ -163,6 +186,100 @@
       if (Boolean(get('#brokers ' + disconnect)) !== show) throw new Error('Sidebar visibility reverted after Done');
     }
   }
+  async function selectTopic(topic) {
+    const tree = await waitFor('#topics');
+    if (tree.hidden) await click('button[aria-controls="topics"]');
+    const target = await waitFor('#topics [aria-label="View ' + topic + '"]');
+    if (get('main').textContent.includes('All topics')) throw new Error('Unexpected All topics view');
+    target.click();
+  }
+  async function checkTree(expected) {
+    const drawer = get('#topics').hidden;
+    if (drawer) await click('button[aria-controls="topics"]');
+    await waitFor('#topics:not([hidden]) input[type="search"]');
+    const paths = [...document.querySelectorAll('#topics [data-select]')].map(button => button.title);
+    if (JSON.stringify(paths.sort()) !== JSON.stringify(expected.sort())) {
+      throw new Error('Unexpected subscribed topic tree ' + JSON.stringify(paths));
+    }
+    if (drawer) await click('button[aria-controls="topics"]');
+  }
+  async function checkMessage(topic, payload = 'probe ' + topic) {
+    await waitFor('nav [title="Messages"][aria-pressed="true"]');
+    await selectTopic(topic);
+    await waitFor('main [aria-label="Messages"]', payload);
+  }
+  async function checkEmptyHistory() {
+    await waitFor('#history-broker[role="combobox"]');
+    const field = await waitFor('#history-topic[role="combobox"]');
+    if (field.value || get('#history-auto-refresh, #history-order, [aria-label="Message history"] article')) {
+      throw new Error('History opened a query before topic selection');
+    }
+  }
+  async function chooseHistory(kind, query, expected) {
+    const selector = '#history-' + kind;
+    await click(selector + ':enabled');
+    await input(selector, query);
+    const options = '[aria-label="Saved ' + kind + 's"] [role="option"]';
+    await click(options, expected);
+    await waitFor(selector + '[aria-expanded="false"]');
+    if (get(selector).value !== expected) throw new Error('History did not select ' + expected);
+  }
+  async function checkHistoryRefresh() {
+    const history = '[aria-label="Message history"]';
+    const toggle = 'button#history-auto-refresh[role="switch"]';
+    const row = history + ' article button[aria-expanded]';
+    async function checkUpdate(selected, added, expected) {
+      await click(row + '[aria-expanded="false"]', selected);
+      const anchor = await waitFor(row + '[aria-expanded="true"]', selected);
+      await new Promise(requestAnimationFrame);
+      const before = anchor.getBoundingClientRect().top;
+      if (!anchor.offsetHeight || before < 0 || before >= innerHeight) throw new Error('History row is not visible');
+      await click(history + ' button[type="submit"]:enabled', 'Search');
+      await waitFor(history + ' [aria-busy="false"]');
+      if (!anchor.isConnected || !anchor.matches('[aria-expanded="true"]')) throw new Error('Search closed the selected message');
+      await Events.Emit('smoke:history');
+      await waitFor(row, added);
+      await new Promise(requestAnimationFrame);
+      const rows = [...document.querySelectorAll(row)];
+      if (rows.length !== expected.length || expected.some((text, i) => !rows[i].textContent.includes(text))) {
+        throw new Error('Unexpected history order ' + rows.map(button => button.textContent).join(', '));
+      }
+      const after = anchor.getBoundingClientRect().top;
+      if (!anchor.isConnected || !anchor.matches('[aria-expanded="true"]') || Math.abs(before - after) > 1) {
+        throw new Error('Selected history row changed during ' + added + ' (' + before + ' → ' + after + ')');
+      }
+    }
+
+    await click('nav [title="History"]');
+    await waitFor(row, '烟雾测试');
+    if (get('#history-broker').value !== 'Loopback' || get('#history-topic').value !== '/nexus/smoke') {
+      throw new Error('History did not use the selected topic and broker');
+    }
+    await chooseHistory('broker', 'copy', 'Loopback copy');
+    await checkEmptyHistory();
+    await waitFor('#brokers [aria-label="Disconnect Loopback"]');
+    await chooseHistory('broker', '127.0.0.1', 'Loopback');
+    await checkEmptyHistory();
+    await chooseHistory('topic', 'smoke', '/nexus/smoke');
+    await waitFor(row, '烟雾测试');
+    await checkSelectedTopics();
+    await waitFor('#history-order[aria-label="Sort oldest first"]');
+    await click(toggle + '[aria-checked="false"]:enabled');
+    await waitFor(toggle + '[aria-checked="true"]');
+    await checkUpdate('烟雾测试', '逆序刷新', ['逆序刷新', '烟雾测试']);
+    await click('#history-order:enabled');
+    await waitFor('#history-order[aria-label="Sort newest first"]');
+    await checkUpdate('逆序刷新', '顺序刷新', ['烟雾测试', '逆序刷新', '顺序刷新']);
+    await click(toggle + '[aria-checked="true"]:enabled');
+    await waitFor(toggle + '[aria-checked="false"]');
+    await click('[aria-label="Disconnect Loopback"]');
+    await waitFor('[aria-label="Connect to Loopback"]');
+    await checkTree([]);
+    await chooseHistory('topic', 'outside', '/outside');
+    await waitFor(row, 'probe /outside');
+    if (document.querySelectorAll(row).length !== 1) throw new Error('History mixed topics');
+    if (!get('[aria-label="Connect to Loopback"]')) throw new Error('History started a live connection');
+  }
   try {
     await checkBrokerTopics();
     await click('[aria-label="Check for updates"]');
@@ -176,8 +293,13 @@
     await waitFor('dialog [name="minMessages"]');
     if (dark === getComputedStyle(document.body).backgroundColor) throw new Error('Theme did not change');
     await click('dialog [aria-label="Close"]');
+    await click('nav [title="History"]');
+    await checkEmptyHistory();
+    await click('nav [title="Messages"]');
     await click('[aria-label="Connect to Loopback"]');
     await waitFor('[aria-label="Unsubscribe from /nexus/initial"]');
+    await checkPaneWidths();
+    await checkTree(['/', '/nexus', '/nexus/initial']);
     await checkSubscriptionPanel();
     await waitFor('[aria-label="Subscribe to #"][aria-pressed="false"]:enabled');
     await waitFor('[aria-label="Subscribe to /#"][aria-pressed="false"]:enabled');
@@ -195,12 +317,16 @@
     await ready;
     await click('[aria-label="Subscribe to /#"]');
     await waitFor('[aria-label="Unsubscribe from /#"]');
-    await waitFor('main article', 'probe /outside');
+    if (get('main article')) throw new Error('Message feed before selecting a topic');
+    await checkMessage('/outside');
 
     await Events.Emit('smoke:drop');
-    await waitFor('main article', 'probe /nexus/initial');
+    // Exact subscriptions are selectable even before the first message. Wait for
+    // the wildcard to turn off so this click belongs to the new connection.
     await waitFor('[aria-label="Subscribe to /#"][aria-pressed="false"]:enabled');
     await waitFor('[aria-label="Subscribe to #"][aria-pressed="false"]:enabled');
+    await checkMessage('/nexus/initial');
+    await checkTree(['/', '/nexus', '/nexus/initial']);
 
     await unchecked('/mqtt_backend/#');
     await click('#brokers button', 'Topics');
@@ -210,11 +336,12 @@
     await waitFor('[aria-label="Unsubscribe from /nexus/initial"]');
     await click('[aria-label="Subscribe to quick/+"]');
     await waitFor('[aria-label="Unsubscribe from quick/+"]');
-    await waitFor('main article', 'probe quick/sample');
+    await checkMessage('quick/sample');
     await click('#brokers button', 'Topics');
     await pick('quick/+ from Quick');
     await click('[aria-label="Unsubscribe from quick/+"]');
     await unchecked('quick/+');
+    await checkTree(['/', '/nexus', '/nexus/initial']);
 
     await click('#brokers [aria-label="Edit Loopback"]');
     await click('dialog [aria-label="Topics"]');
@@ -226,23 +353,20 @@
     await click('[aria-label="Subscribe to /mqtt_backend/#"]');
     await click('[aria-label="Subscribe to /nexus/+"]');
     await checkSelectedTopics();
-    await waitFor('main article', 'probe /mqtt_backend/status');
+    await checkMessage('/mqtt_backend/status');
     await click('[aria-label="Disconnect Loopback"]');
     await click('[aria-label="Connect to Loopback"]');
     await checkSelectedTopics();
     await click('nav [title="Publish"]');
+    await click('[aria-label="Topic source"] button', 'Custom');
     await input('input#publish-topic', '/nexus/smoke');
     await input('#publish-message', '烟雾测试');
     await checkBrokerManager();
     await click('form:has(#publish-topic) button[type="submit"]:enabled');
     await waitFor('form:has(#publish-topic) [role="status"]', 'Sent to /nexus/smoke');
     await click('nav [title="Messages"]');
-    await waitFor('main article', '烟雾测试');
-    await click('[aria-label="Disconnect Loopback"]');
-    await click('nav [title="History"]');
-    await input('#history-topic', '/nexus/smoke');
-    await click('form:has(#history-topic) button[type="submit"]:enabled');
-    await waitFor('[aria-label="Message history"]', '烟雾测试');
+    await checkMessage('/nexus/smoke', '烟雾测试');
+    await checkHistoryRefresh();
     // Exercise native window controls after the desktop has finished mapping the WebView.
     await checkWindowHeader();
 

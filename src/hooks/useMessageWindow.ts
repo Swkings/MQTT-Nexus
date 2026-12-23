@@ -4,7 +4,7 @@ import { messageStorage } from '../lib/messageStorage';
 import { emptyWindow, mergePage } from './mqttMessages';
 
 export function useMessageWindow(connected: boolean) {
-  const [topic, setViewTopic] = useState<string | null | undefined>(null);
+  const [topic, setViewTopic] = useState<string | null>(null);
   const [limit, setLimit] = useState(20);
   const [history, setHistory] = useState(emptyWindow);
   const [error, setError] = useState<string>();
@@ -26,12 +26,9 @@ export function useMessageWindow(connected: boolean) {
 
   useEffect(() => {
     if (!generation) return;
-    // While browsing disk history MQTT continues recording, but live payloads stay in storage.
-    if (topic === undefined) {
-      setHistory(prev => ({ ...prev, messages: [], rows: [] }));
-      return;
-    }
-    const selected = topic;
+    // An empty MQTT name cannot match a message. Keep the tree counters live without
+    // requesting a combined payload window (the storage API's null topic).
+    const selected = topic ?? '';
     const id = ++request.current;
     let timer: ReturnType<typeof setTimeout>;
     let refresh = true;

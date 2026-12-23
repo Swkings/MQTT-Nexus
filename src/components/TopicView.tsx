@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
-import { Code2, List, Inbox, Maximize2, Minimize2, Trash2, X } from 'lucide-react';
+import { Code2, List, Inbox, Maximize2, Minimize2, Network, Trash2, X } from 'lucide-react';
 import type { MqttMessage } from '../hooks/useMqtt';
 import { parsePayload, type Field } from '../lib/messages';
 import { cn } from '../lib/utils';
 import { DiffViewer } from './DiffViewer';
-import { MessageMeta } from './MessageCard';
+import { EmptyMessages, MessageMeta } from './MessageCard';
 import { MessageFeed } from './MessageFeed';
 
 const ChartPanel = lazy(() => import('./ChartPanel').then(module => ({ default: module.ChartPanel })));
@@ -14,13 +14,25 @@ interface TopicViewProps {
   topic: string | null;
   messages: MqttMessage[];
   onClear: () => void;
-  onSelectTopic?: (topic: string) => void;
+  onShowTopics?: () => void;
 }
 
-export function TopicView({ topic, messages, onClear, onSelectTopic }: TopicViewProps) {
+export function TopicView({ topic, messages, onClear, onShowTopics }: TopicViewProps) {
   const [fullScreen, setFullScreen] = useState(false);
-  const topicMessages = useMemo(() => topic === null ? messages : messages.filter(message => message.topic === topic),
-    [topic, messages]);
+  const topicMessages = useMemo(() => messages.filter(message => message.topic === topic), [topic, messages]);
+
+  if (!topic) {
+    return (
+      <EmptyMessages icon={Network} title="Select a topic">
+        <p>Choose a subscribed topic in the tree for live messages. Open History to browse saved messages.</p>
+        {onShowTopics && (
+          <button type="button" className="nx-button mt-2" onClick={onShowTopics}>
+            Open topic tree
+          </button>
+        )}
+      </EmptyMessages>
+    );
+  }
 
   const actions = (
     <>
@@ -53,15 +65,7 @@ export function TopicView({ topic, messages, onClear, onSelectTopic }: TopicView
         if (event.key === 'Escape' && fullScreen && !event.defaultPrevented) setFullScreen(false);
       }}
     >
-      {topic === null ? (
-        <MessageFeed
-          messages={messages}
-          onSelectTopic={onSelectTopic}
-          actions={actions}
-        />
-      ) : (
-        <TopicDetails key={topic} topic={topic} messages={topicMessages} actions={actions} />
-      )}
+      <TopicDetails key={topic} topic={topic} messages={topicMessages} actions={actions} />
     </section>
   );
 }
@@ -136,7 +140,7 @@ function TopicDetails({ topic, messages, actions }: TopicDetailsProps) {
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-(--text-secondary)">
               <Inbox size={24} />
-              No messages for this topic yet
+              No live messages for this topic
             </div>
           )}
         </div>
@@ -193,7 +197,6 @@ function HistoryPane({ messages, onClose }: { messages: MqttMessage[]; onClose: 
       />
       <MessageFeed
         messages={messages}
-        history
         actions={<button type="button" className="nx-icon" title="Close recent messages" onClick={onClose}><X size={16} /></button>}
       />
     </aside>

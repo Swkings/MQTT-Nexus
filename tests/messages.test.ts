@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MessageFeed } from '../src/components/MessageFeed';
 import { TopicView } from '../src/components/TopicView';
 import { ThemeProvider } from '../src/contexts/ThemeContext';
 import {
@@ -84,16 +85,29 @@ test('object ordering and trailing commas do not create spurious changes, while 
   assert.ok(comparePayloads(lines('text'), lines('text,')).some(row => row.changed));
 });
 
-test('message and comparison views render broker-provided markup as plain text', () => {
+test('Messages and the publish preview never show an aggregate feed without a topic', () => {
+  const message = { id: '1', topic: 'sensor', qos: 0, timestamp: 0, payload: 'unselected payload' };
+  const result = renderToStaticMarkup(createElement(TopicView, {
+    topic: null, messages: [message], onClear: () => {}, onShowTopics: () => {},
+  }));
+  assert.match(result, /Select a topic/);
+  assert.match(result, /Open topic tree/);
+  assert.doesNotMatch(result, /All topics|Back to messages|unselected payload|<article/);
+});
+
+test('selected topic and recent messages render broker-provided markup as plain text', () => {
   const markup = '<img src=x onerror=alert(1)>';
   const message = { id: '1', topic: 'sensor', qos: 0, timestamp: 0, payload: JSON.stringify({ html: markup }), previousPayload: '' };
-  for (const topic of [null, 'sensor']) {
+  for (const children of [
+    createElement(TopicView, { topic: 'sensor', messages: [message], onClear: () => {} }),
+    createElement(MessageFeed, { messages: [message], actions: null }),
+  ]) {
     const result = renderToStaticMarkup(createElement(ThemeProvider, {
       theme: { mode: 'dark', overlay: 'opaque' },
       setTheme: () => {},
-      children: createElement(TopicView, { topic, messages: [message], onClear: () => {} }),
+      children,
     }));
-    assert.doesNotMatch(result, /<img/);
+    assert.doesNotMatch(result, /<img|All topics|Back to messages/);
     assert.match(result, /&lt;img src=x onerror=alert\(1\)&gt;/);
   }
 });

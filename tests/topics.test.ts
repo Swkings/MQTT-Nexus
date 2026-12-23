@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Toolbar } from '../src/components/Toolbar';
 import { TopicTree } from '../src/components/TopicTree';
+import { ThemeProvider } from '../src/contexts/ThemeContext';
+import type { BrokerSession } from '../src/hooks/useBrokerSession';
 import {
-  buildTopicTree, isValidPublishTopic, isValidTopicFilter, matchesTopicFilter, publishTopics,
+  buildTopicTree, isValidPublishTopic, isValidTopicFilter, matchesTopicFilter, publishTopics, subscribedTopics,
   brokerTopics, hasTopicPathAlias, requiresManualSubscription, scrollToTopic, subscriptionPlan, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows,
 } from '../src/lib/topics';
 
@@ -137,12 +140,91 @@ test('publish choices merge, filter and sort sources without mutating the shared
   assert.deepEqual(names, ['z/b', 'x/a', 'sensor']);
 });
 
+test('the topic tree shows only real topics below the search field and retains favorite actions', () => {
+  const html = renderToStaticMarkup(createElement(TopicTree, {
+    subscriptions: ['sensor'], messageCounts: { sensor: 2 }, selectedTopic: null, favorites: ['sensor'],
+    search: '', onSearch: () => {}, onSelectTopic: () => {}, onFavorite: () => {},
+  }));
+  assert.doesNotMatch(html, /All topics/);
+  assert.match(html, /aria-label="Filter topics"/);
+  assert.match(html, /aria-label="View sensor"/);
+  assert.match(html, /title="Remove sensor from favorites"/);
+});
+
+test('History can be opened to pick a broker and topic without a live connection', () => {
+  function toolbar(active: boolean, selectedTopic: string | null) {
+    const session = { active: active ? { id: 'a', name: 'Local' } : undefined, selectedTopic, status: 'disconnected' } as BrokerSession;
+    return renderToStaticMarkup(createElement(ThemeProvider, {
+      theme: { mode: 'dark', overlay: 'opaque' }, setTheme: () => {},
+      children: createElement(Toolbar, {
+        session, view: 'messages', onView: () => {}, showBrokers: true, showTopics: true, toggle: () => {},
+      }),
+    }));
+  }
+  assert.match(toolbar(false, null), /aria-label="History"/);
+  assert.match(toolbar(true, null), /aria-label="History"/);
+  assert.match(toolbar(true, 'sensor'), /aria-label="History"/);
+});
+
+test('the tree deduplicates active overlapping subscriptions and respects MQTT wildcard scopes', () => {
+  const live = ['room', 'room/', 'room/hot', 'room/hot/raw', '/hot', '//hot', '$SYS/hot', 'room/hot'];
+  assert.deepEqual(subscribedTopics(live, ['#']), new Set(['room', 'room/', 'room/hot', 'room/hot/raw', '/hot', '//hot']));
+  assert.deepEqual(subscribedTopics(live, ['/#']), new Set(['/hot', '//hot']));
+  assert.deepEqual(subscribedTopics(live, ['+/hot']), new Set(['room/hot', '/hot']));
+  assert.deepEqual(subscribedTopics(live, ['room/+', 'room/hot']), new Set(['room/', 'room/hot']));
+  assert.deepEqual(subscribedTopics(live, ['room/#', 'room/+', 'room', '$SYS/#', 'new', 'new']),
+    new Set(['room', 'room/', 'room/hot', 'room/hot/raw', '$SYS/hot', 'new']));
+  assert.deepEqual(subscribedTopics([], ['room/#']), new Set());
+  assert.deepEqual(subscribedTopics(live, []), new Set());
+});
+
+test('a narrower subscription hides stale paths even if selected, favorited or searched', () => {
+  const stale = '/efence_k8s_backend/status';
+  const tree = (subscriptions: string[], search = '') => renderToStaticMarkup(createElement(TopicTree, {
+    subscriptions, selectedTopic: stale, favorites: [stale], search,
+    messageCounts: { [stale]: 6, '/mqtt_backend': 1, '/mqtt_backend/status': 2, '/mqtt_backend2/status': 3 },
+    onSearch: () => {}, onSelectTopic: () => {}, onFavorite: () => {},
+  }));
+  assert.match(tree(['/#']), /aria-label="View \/efence_k8s_backend\/status"/);
+  const narrowed = tree(['/mqtt_backend/#']);
+  assert.match(narrowed, /class="nx-count">2</);
+  assert.match(narrowed, /aria-label="View \/mqtt_backend"/);
+  assert.match(narrowed, /aria-label="View \/mqtt_backend\/status"/);
+  assert.doesNotMatch(narrowed, /efence_k8s_backend|mqtt_backend2|aria-current/);
+  assert.match(tree(['/mqtt_backend/#'], 'efence'), /No matching topics/);
+  const disconnected = tree([]);
+  assert.match(disconnected, /class="nx-count">0</);
+  assert.doesNotMatch(disconnected, /data-select|efence_k8s_backend|mqtt_backend/);
+});
+
+test('an exact subscription without live messages is selectable and starred by its exact name', () => {
+  const html = renderToStaticMarkup(createElement(TopicTree, {
+    subscriptions: ['sensor', 'sensor/+'], topicNames: ['sensor/current'], messageCounts: { 'sensor/current': 2 },
+    selectedTopic: 'sensor', favorites: [], search: 'sensor', onSearch: () => {}, onSelectTopic: () => {}, onFavorite: () => {},
+  }));
+  assert.match(html, /aria-label="View sensor" aria-current="true"/);
+  assert.match(html, /title="Messages">0</);
+  assert.match(html, /title="Add sensor to favorites"/);
+  assert.doesNotMatch(html, /sensor\/#/);
+  assert.match(html, /title="Messages">2</);
+});
+
+test('an unsubscribed parent remains a folder without exposing its old messages', () => {
+  const html = renderToStaticMarkup(createElement(TopicTree, {
+    subscriptions: ['sensor/+'], topicNames: ['sensor', 'sensor/current'], messageCounts: { sensor: 7, 'sensor/current': 2 },
+    selectedTopic: 'sensor', favorites: [], search: '', onSearch: () => {}, onSelectTopic: () => {}, onFavorite: () => {},
+  }));
+  assert.doesNotMatch(html, /aria-label="View sensor"|aria-current|title="Messages">7</);
+  assert.match(html, /title="Add sensor\/# to favorites"/);
+  assert.match(html, /aria-label="View sensor\/current"/);
+});
+
 test('a large topic tree mounts only the initial window and reads its current message count', () => {
   const topicNames = ['sensor', ...Array.from({ length: 10_000 }, (_, i) => `sensor/${i}`)];
   const messageCounts = Object.fromEntries(topicNames.map(name => [name, 101]));
   const html = renderToStaticMarkup(createElement(TopicTree, {
-    topicNames, messageCounts, selectedTopic: 'sensor', favorites: [],
-    onSelectTopic: () => {}, onFavorite: () => {},
+    subscriptions: ['sensor/#'], topicNames, messageCounts, selectedTopic: 'sensor', favorites: [],
+    search: '', onSearch: () => {}, onSelectTopic: () => {}, onFavorite: () => {},
   }));
   assert.ok((html.match(/<li /g) ?? []).length < 40);
   assert.match(html, /aria-setsize="10001"/);

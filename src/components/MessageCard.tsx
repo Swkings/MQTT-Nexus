@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import { ArrowUpRight, ChevronRight, Clock3, Hash, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Clock3, Hash, type LucideIcon } from 'lucide-react';
 import type { MqttMessage } from '../hooks/useMqtt';
 import { formatTime, parsePayload } from '../lib/messages';
 import { cn } from '../lib/utils';
@@ -9,7 +9,7 @@ import { DiffViewer } from './DiffViewer';
 interface MessageCardProps {
   message: MqttMessage;
   showDate?: boolean;
-  onSelectTopic?: (topic: string) => void;
+  onExpand?: (id: string, expanded: boolean) => void;
 }
 
 export function EmptyMessages({ icon: Icon, title, children }: {
@@ -44,17 +44,20 @@ export function MessageMeta({ message }: { message: MqttMessage }) {
   );
 }
 
-export const MessageCard = memo(function MessageCard({ message, onSelectTopic, showDate }: MessageCardProps) {
+export const MessageCard = memo(function MessageCard({ message, onExpand, showDate }: MessageCardProps) {
   const [expanded, setExpanded] = useState(false);
   const payload = useMemo(() => parsePayload(message.payload), [message.payload]);
   const time = formatTime(message.timestamp);
 
   return (
-    <article className={cn('border-b border-(--border-primary)', expanded && 'bg-(--bg-secondary)')}>
+    <article data-message-id={message.id} className={cn('border-b border-(--border-primary)', expanded && 'bg-(--bg-secondary)')}>
       <div className="flex items-center gap-1 pr-2 hover:bg-(--bg-tertiary) focus-within:bg-(--bg-tertiary)">
         <button
           type="button"
-          onClick={() => setExpanded(!expanded)}
+          onClick={() => {
+            setExpanded(!expanded);
+            onExpand?.(message.id, !expanded);
+          }}
           aria-expanded={expanded}
           className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-left text-xs focus-visible:-outline-offset-2 @[440px]/feed:px-3"
         >
@@ -88,17 +91,6 @@ export const MessageCard = memo(function MessageCard({ message, onSelectTopic, s
             )}
           </span>
         </button>
-        {onSelectTopic && (
-          <button
-            type="button"
-            className="nx-icon"
-            aria-label={`View topic ${message.topic}`}
-            title={`View topic ${message.topic}`}
-            onClick={() => onSelectTopic(message.topic)}
-          >
-            <ArrowUpRight size={15} />
-          </button>
-        )}
       </div>
       {expanded && (
         <div className="space-y-2 px-3 pb-3">

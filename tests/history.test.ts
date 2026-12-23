@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { HistoryReader, type HistoryQuery } from '../shared/history';
 import { MessageLog, VIEW_BYTES, topicDirectory, type ReceivedMessage } from '../shared/messageLog';
@@ -57,6 +57,31 @@ test('disk-only pages cross rotations, filter inclusively, isolate parent/child 
   assert.deepEqual(await reader.page({ ...filter, cursor: first.start }), first);
   assert.equal((await reader.page(filter)).rows[0].payload, 'arrived while browsing');
   await assert.rejects(reader.page({ ...filter, cursor: first.next }), /expired/);
+});
+
+test('refresh replaces cursor snapshots but keeps history IDs stable across appends and pages', async t => {
+  const { log, history, files } = await fixture(t);
+  const filter = { ...query, limit: 2 };
+  const message = row(1, '温度');
+  await log.append([message, message]);
+  const [{ name }] = await files.list();
+  const first = await history.page(filter);
+  assert.deepEqual(first.rows.map(item => item.id), [
+    basename(name) + '-' + Buffer.byteLength(JSON.stringify(message) + '\n'),
+    basename(name) + '-0',
+  ]);
+  const refresh = await history.page(filter);
+  assert.deepEqual(refresh.rows, first.rows);
+  assert.notEqual(refresh.start?.snapshot, first.start?.snapshot);
+
+  await log.append([message]);
+  const latest = await history.page(filter);
+  assert.notEqual(latest.rows[0].id, first.rows[0].id);
+  assert.equal(latest.rows[1].id, first.rows[0].id);
+  await assert.rejects(history.page({ ...filter, cursor: refresh.start }), /expired/);
+  assert.ok(latest.next);
+  const older = await history.page({ ...filter, cursor: latest.next });
+  assert.deepEqual(older.rows, first.rows.slice(1));
 });
 
 test('one page reads bounded byte ranges and stops at the first extra matching row', async t => {
@@ -188,4 +213,81 @@ test('date, page and topic validation, empty results and cancellation of in-flig
   await utimes(join(root, name), 100, 100);
   await log.cleanup();
   assert.deepEqual((await history.page(query)).rows, []);
+});
+
+test('oldest first scans across rotated files, huge UTF-8 records and stable page boundaries', async t => {
+  const { log, history } = await fixture(t);
+  const pad = '温\n'.repeat(520);
+  const entries = Array.from({ length: 512 }, (_, i) => row(i, i + pad));
+  entries[501] = row(501, '测'.repeat(800_000));
+  await log.append(entries);
+  const filter: HistoryQuery = { ...query, order: 'asc', from: 493, to: 506, limit: 4 };
+  const first = await history.page(filter);
+  assert.ok(first.next);
+  assert.deepEqual(first.rows.map(item => item.timestamp), [493, 494, 495, 496]);
+  const rows = [...first.rows];
+  let cursor = first.next;
+  await log.append([row(506, 'appended after search')]);
+  for (;;) {
+    const part = await history.page({ ...filter, cursor });
+    assert.ok(part.rows.length === 1 || part.rows.reduce((n, entry) => n + entry.bytes, 0) <= VIEW_BYTES);
+    rows.push(...part.rows);
+    if (!part.next) break;
+    cursor = part.next;
+  }
+  assert.deepEqual(rows.map(entry => entry.payload), entries.slice(493, 507).map(entry => entry.payload));
+  await assert.rejects(history.page({ ...filter, cursor, order: 'desc' }), /expired/);
+  const reverse = await history.page({ ...filter, order: 'desc', to: 496 });
+  assert.deepEqual(reverse.rows, [...first.rows].reverse());
+});
+
+test('polls read only appended bytes across rotation, preserving the original cursor and equal timestamps', async t => {
+  const { log, history } = await fixture(t);
+  const filter: HistoryQuery = { ...query, order: 'asc', from: 496, to: 500, limit: 2 };
+  await log.append(Array.from({ length: 499 }, (_, i) => row(i, 'a'.repeat(2200))));
+  const first = await history.page(filter);
+  assert.ok(first.next);
+  const poll = { ...filter, since: first.snapshot };
+  const reads: number[] = [];
+  const read = log.readBlock.bind(log);
+  log.readBlock = (name, offset, size) => {
+    reads.push(size);
+    return read(name, offset, size);
+  };
+  assert.deepEqual((await history.page(poll)).rows, []);
+  assert.deepEqual(reads, []);
+  await log.append([row(498, 'one'), row(498, 'two')]);
+  const added = await history.page(poll);
+  assert.deepEqual(added.rows.map(entry => entry.payload), ['two', 'one']);
+  assert.equal(added.more, undefined);
+  assert.equal(added.next, undefined);
+  assert.ok(reads.reduce((a, b) => a + b, 0) < 512);
+  await log.append([row(499, 'three'), row(501, 'excluded')]);
+  const burst = await history.page(poll);
+  assert.equal(burst.more, true);
+  assert.deepEqual(burst.rows.map(entry => entry.payload), ['three', 'two']);
+  assert.equal(burst.rows[1].id, added.rows[0].id);
+  assert.deepEqual(await history.page(poll), burst);
+  await assert.rejects(history.page({ ...poll, order: 'desc' }), /expired/);
+  await assert.rejects(history.page({ ...poll, topic: 'other' }), /expired/);
+  await assert.rejects(history.page({ ...poll, cursor: first.next }), /expired/);
+  const second = await history.page({ ...filter, cursor: first.next });
+  assert.deepEqual(second.rows.map(entry => entry.timestamp), [498]);
+  assert.notEqual(second.rows[0].id, added.rows[0].id);
+  assert.equal(second.next, undefined);
+});
+
+test('empty snapshots can be polled and only the latest snapshot can be reused', async t => {
+  const { log, history } = await fixture(t);
+  const empty = await history.page(query);
+  assert.ok(empty.snapshot);
+  const poll = { ...query, since: empty.snapshot };
+  await log.append([row(1), row(2, '星'.repeat(800_000))]);
+  const fresh = await history.page(poll);
+  assert.equal(fresh.more, true);
+  assert.deepEqual(fresh.rows.map(item => item.timestamp), [2]);
+  const latest = await history.page(query);
+  assert.deepEqual(fresh.rows, latest.rows);
+  await assert.rejects(history.page(poll), /expired/);
+  await assert.rejects(history.page({ ...query, order: 'invalid' } as unknown as HistoryQuery), /order/);
 });

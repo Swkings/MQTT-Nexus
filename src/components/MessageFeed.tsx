@@ -8,14 +8,12 @@ import { SearchField } from './SearchField';
 
 interface MessageFeedProps {
   messages: MqttMessage[];
-  history?: boolean;
-  onSelectTopic?: (topic: string) => void;
   actions: ReactNode;
 }
 
 const PAGE_SIZE = 100;
 
-export function MessageFeed({ messages, history, onSelectTopic, actions }: MessageFeedProps) {
+export function MessageFeed({ messages, actions }: MessageFeedProps) {
   const [search, setSearch] = useState('');
   const [oldestFirst, setOldestFirst] = useState(false);
   const [paused, setPaused] = useState<MqttMessage[] | null>(null);
@@ -23,7 +21,7 @@ export function MessageFeed({ messages, history, onSelectTopic, actions }: Messa
   const [limit, setLimit] = useState(PAGE_SIZE);
   const snapshot = messages.length ? paused ?? hovered ?? messages : messages;
   const filtered = useMemo(() => filterMessages(snapshot, search, oldestFirst), [snapshot, search, oldestFirst]);
-  const pauseLabel = `${paused ? 'Resume' : 'Pause'} ${history ? 'recent message' : 'message'} updates`;
+  const pauseLabel = `${paused ? 'Resume' : 'Pause'} recent message updates`;
   const sortLabel = oldestFirst ? 'Sort newest first' : 'Sort oldest first';
   useEffect(() => {
     if (!messages.length) {
@@ -37,7 +35,7 @@ export function MessageFeed({ messages, history, onSelectTopic, actions }: Messa
     <section className="@container/feed flex h-full min-h-0 min-w-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-2 border-b border-(--border-primary) px-3 py-2">
         <h2 className="mr-auto flex items-center gap-2 whitespace-nowrap text-sm font-semibold text-(--text-primary)">
-          {history ? 'Recent' : 'All topics'}
+          Recent
           <span className="nx-count">{filtered.length}</span>
         </h2>
         <div className="order-last w-full @[680px]/feed:order-none @[680px]/feed:w-[44%] @[680px]/feed:max-w-md">
@@ -77,13 +75,13 @@ export function MessageFeed({ messages, history, onSelectTopic, actions }: Messa
       <div
         className="min-h-0 flex-1 overflow-y-auto"
         onPointerEnter={event => {
-          // Keep history still while inspecting rows. Live charts and latest data keep updating.
-          if (history && event.pointerType === 'mouse' && !paused && messages.length) setHovered(messages);
+          // Keep recent rows still while inspecting them. Live charts and latest data keep updating.
+          if (event.pointerType === 'mouse' && !paused && messages.length) setHovered(messages);
         }}
         onPointerLeave={() => setHovered(null)}
       >
         {filtered.slice(0, limit).map(message => (
-          <MessageCard key={message.id} message={message} onSelectTopic={onSelectTopic} />
+          <MessageCard key={message.id} message={message} />
         ))}
         {filtered.length > limit && (
           <div className="p-3 text-center">
@@ -97,7 +95,7 @@ export function MessageFeed({ messages, history, onSelectTopic, actions }: Messa
             {search ? (
               <button type="button" className="nx-button mt-1 h-8" onClick={() => setSearch('')}>Clear search</button>
             ) : (
-              <p>{history ? 'New messages will appear here.' : 'Subscribe to a topic or publish a message to see it here.'}</p>
+              <p>New messages will appear here.</p>
             )}
           </EmptyMessages>
         )}

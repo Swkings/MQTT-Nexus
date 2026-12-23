@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConnectionOptions, MqttCommand, MqttConnection } from '../../shared/mqttClient';
-import { isValidPublishTopic, isValidTopicFilter } from '../lib/topics';
+import { isValidPublishTopic, isValidTopicFilter, matchesTopicFilter } from '../lib/topics';
 import { desktop } from '../lib/desktop';
 import { openMqttSession } from './mqttSession';
 import { useMessageWindow } from './useMessageWindow';
@@ -16,6 +16,13 @@ export function useMqtt() {
   const [subscriptions, setSubscriptions] = useState<string[]>([]);
   const active = useRef<MqttConnection | null>(null);
   const { startReading, storageError, ...history } = useMessageWindow(status === 'connected');
+
+  // A topic can be covered by several acknowledged filters at the same time.
+  useEffect(() => {
+    if (selectedTopic && !subscriptions.some(filter => matchesTopicFilter(filter, selectedTopic))) {
+      setSelectedTopic(null);
+    }
+  }, [selectedTopic, subscriptions]);
 
   const close = useCallback(() => {
     active.current?.close();
