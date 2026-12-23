@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import {
-  constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
+  constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync,
   rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -11,7 +11,7 @@ import { gzipSync } from 'node:zlib';
 import { architectures, releaseAssets } from './release-assets.js';
 
 const script = fileURLToPath(import.meta.url);
-const root = resolve(dirname(script), '..');
+export const root = resolve(dirname(script), '..');
 const assets = join(root, 'scripts', 'packaging');
 const icons = join(root, 'public', 'icons');
 export const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -23,7 +23,7 @@ function run(program, args, options = {}) {
   execFileSync(program, args, { cwd: root, stdio: 'inherit', ...options });
 }
 
-function buildFrontend() {
+export function buildFrontend() {
   const shell = process.platform === 'win32';
   if (!existsSync(join(root, 'node_modules'))) run('npm', ['ci'], { shell });
   run('npm', ['run', 'build'], { shell });
@@ -82,17 +82,36 @@ function packageLinux(dir, output, binary, arch, appimage) {
     renameSync(join(dir, pkg.name + '.' + format), join(output, names[format]));
   }
   if (appimage) {
-    run('wails3', ['generate', 'appimage', '-binary', binary, '-icon', icon,
-      '-desktopfile', desktop, '-builddir', join(dir, 'build'), '-outputdir', dir]);
+    const build = join(dir, 'build');
     const suffix = arch === 'arm64' ? 'aarch64' : 'x86_64';
+    if (process.env.LINUXDEPLOY_APPIMAGE) {
+      mkdirSync(build, { recursive: true });
+      copyFileSync(process.env.LINUXDEPLOY_APPIMAGE, join(build, `linuxdeploy-${suffix}.AppImage`));
+    }
+    run('wails3', ['generate', 'appimage', '-binary', binary, '-icon', icon,
+      '-desktopfile', desktop, '-builddir', build, '-outputdir', dir]);
     renameSync(join(dir, `${pkg.name}-${suffix}.AppImage`), join(output, names.appimage));
   }
 }
 
-function packageWindows(installer, binary) {
+function packageWindows(dir, installer, binary) {
   const flag = process.platform === 'win32' ? '/D' : '-D';
-  run('makensis', [flag + 'OUTPUT=' + installer, flag + 'BINARY=' + binary,
-    flag + 'VERSION=' + pkg.version, join(assets, 'windows.nsi')]);
+  const args = [flag + 'OUTPUT=' + installer, flag + 'BINARY=' + binary,
+    flag + 'VERSION=' + pkg.version, join(assets, 'windows.nsi')];
+  try {
+    run('makensis', args);
+  } catch (error) {
+    if (error.code !== 'ENOENT' || process.platform !== 'linux' || !existsSync('/usr/bin/apt-get')) throw error;
+    // Cross-build on Debian/Ubuntu without installing system packages or running maintainer scripts.
+    console.log('Downloading NSIS into the temporary build directory...');
+    run('/usr/bin/apt-get', ['download', 'nsis', 'nsis-common'], { cwd: dir });
+    for (const file of readdirSync(dir).filter(name => name.endsWith('.deb'))) {
+      run('/usr/bin/dpkg-deb', ['--extract', join(dir, file), dir]);
+    }
+    run(join(dir, 'usr/bin/makensis'), args, {
+      env: { ...process.env, NSISDIR: join(dir, 'usr/share/nsis') },
+    });
+  }
 }
 
 // Local installs build directly in an isolated staging directory. Never select the newest
@@ -101,6 +120,13 @@ export function buildApp(output, { local = false, package: bundle = false, appim
   const host = process.platform === 'win32' ? 'windows' : process.platform;
   const target = local ? host : process.env.GOOS || host;
   const arch = (!local && process.env.GOARCH) || (process.arch === 'x64' ? 'amd64' : process.arch);
+  buildFrontend();
+  return buildNative(output, { target, arch, local, bundle, appimage });
+}
+
+// Multi-platform releases share the exact same embedded React bundle.
+export function buildNative(output, { target, arch, local = false, bundle = true, appimage = false }) {
+  const host = process.platform === 'win32' ? 'windows' : process.platform;
   const windows = target === 'windows';
   const mac = target === 'darwin';
   if (!architectures.includes(arch) || !['windows', 'darwin', 'linux'].includes(target)) {
@@ -108,7 +134,6 @@ export function buildApp(output, { local = false, package: bundle = false, appim
   }
   if (!windows && target !== host) throw new Error(`Build ${target} on a ${target} host.`);
   if (appimage && (!bundle || target !== 'linux')) throw new Error('Use --appimage with --package on Linux.');
-  buildFrontend();
   const names = releaseAssets(pkg.version, arch);
   const app = mac ? join(output, product + '.app') : output;
   const binary = mac ? join(app, 'Contents', 'MacOS', product) : windows
@@ -139,7 +164,7 @@ export function buildApp(output, { local = false, package: bundle = false, appim
       run('ditto', ['-c', '-k', '--keepParent', app, join(output, names.zip)]);
       run('wails3', ['tool', 'package', '-format', 'dmg', '-name', product, '-out', output]);
       renameSync(join(output, product + '.dmg'), join(output, names.dmg));
-    } else if (windows) packageWindows(join(output, names.setup), binary);
+    } else if (windows) packageWindows(dir, join(output, names.setup), binary);
     else packageLinux(dir, output, binary, arch, appimage);
     console.log('Packages written to', output);
     return app;

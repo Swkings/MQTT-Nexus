@@ -117,6 +117,8 @@ The last command needs a graphical session. It opens a Wails window with a tempo
 | `npm run desktop:build` or `wails3 build` | Native program with the compiled React assets embedded |
 | `npm run desktop:package` or `wails3 package` | Native program and installation packages in `release/` |
 | `task install` | Build and install or update the desktop app for the current user. The aliases `task install:app` and `task update:app` still work. |
+| `task release` | Package and upload this checkout. Linux also builds the Windows packages. Append `-- --dry-run` to build without uploading. |
+| `task release:all` | Dispatch the GitHub Actions release for Linux, Windows and macOS. Append `-- --dry-run` to preview the request. |
 | `npm run release:upload -- --dry-run` | Preview release files without contacting GitHub |
 
 On Linux the native program is `release/mqtt-nexus`. Packaging produces DEB and RPM files. Add `-- --appimage` to the npm package command for an AppImage. On Windows, packaging builds a portable executable and an NSIS installer. On macOS it creates an app bundle, ZIP and DMG. See [installation instructions](docs/INSTALL.md) for signing and build tools.
@@ -129,7 +131,9 @@ Publish the matching update assets with each release. Linux local and standalone
 
 On Linux, `task install` links `~/.local/bin/mqtt-nexus` to the installed app. Keep `~/.local/bin` ahead of `/usr/bin` in `PATH`. If Bash still opens an older copy, run `hash -r` and check `command -v mqtt-nexus`.
 
-The upload command requires an authenticated GitHub CLI. After reviewing the dry run, `npm run release:upload` creates a missing release or replaces matching assets on the release for the version in `package.json`. No build or installation command publishes anything.
+Use an authenticated GitHub CLI and push the intended commit before releasing. Both release tasks target `v<package.json version>`, include `SHA256SUMS` and refuse to replace a tag pointing at another commit. Local packages are saved to `release/v<version>/`. The cloud task returns after dispatch. Follow the run in GitHub Actions. See the [release commands](docs/QUICK_REFERENCE.md#发布) for platform details.
+
+`task upload` still uploads existing packages from the root of `release/` and replaces matching assets. Ordinary build and installation commands do not publish.
 
 ---
 

@@ -11,14 +11,16 @@
 | 构建桌面程序 | `npm run desktop:build` | `task build` 或 `wails3 build` |
 | 构建发行包 | `npm run desktop:package` | `task build:app` 或 `wails3 package` |
 | 安装或更新当前用户的桌面版 | `node scripts/install-app.js` | `task install` |
-| 预览发布文件 | `npm run release:upload -- --dry-run` | |
+| 本机打包并上传 | `node scripts/release.js` | `task release` |
+| 云端三平台打包并上传 | `node scripts/release.js --all` | `task release:all` |
+| 预览已有发布文件 | `npm run release:upload -- --dry-run` | `task upload -- --dry-run` |
 | 上传发布文件 | `npm run release:upload` | `task upload` |
 
 更新前请退出应用。`task install:app` 和 `task update:app` 都是 `task install` 的别名。
 
 更新到已发布的稳定版时，点击侧栏底部的 **Check for updates**，选择 **Download and install**。安装完成后退出并重新打开应用。
 
-`task build:app:linux` 和 `task build:app:mac` 在对应系统上运行。`task build:app:win` 需要 NSIS 的 `makensis` 在 PATH 中。更多细节见 [Windows 安装指南](WINDOWS_INSTALL.md)。
+`task build:app:linux` 和 `task build:app:mac` 在对应系统上运行。`task build:app:win` 优先使用 PATH 中的 `makensis`。Debian/Ubuntu 缺少 NSIS 时，脚本会通过 APT 下载并解压到临时目录。更多细节见 [Windows 安装指南](WINDOWS_INSTALL.md)。
 
 ## 订阅
 
@@ -38,6 +40,21 @@ npm run test:desktop
 桌面冒烟测试需要可用的图形环境。独立网页使用 `ws://` 和 `wss://`，桌面版还支持 `mqtt://` 和 `mqtts://`。
 
 ## 发布
+
+先用 `gh auth login` 登录，确认 `package.json` 版本并将要发布的提交推送到 GitHub。两条发布命令都以 `v<版本>` 为标签，向 `Swkings/MQTT-Nexus` 上传本次产物及 `SHA256SUMS`。同名文件会被替换。已有标签指向其他提交时会停止。命令不会自动提交或推送分支。
+
+```bash
+task release -- --dry-run      # 实际打包，在上传前停止
+task release                   # 本机打包并上传
+task release:all -- --dry-run  # 只显示将要触发的工作流
+task release:all               # 触发 GitHub Actions 三平台发布
+```
+
+- **本机**使用当前工作区，在 `release/v<版本>/` 保存发行包。Linux 默认生成 DEB、RPM、GZ、AppImage 及 Windows 安装版和便携版，Windows 和 macOS 只构建各自平台的包。
+- **AppImage** 默认联网下载构建工具。可将 `LINUXDEPLOY_APPIMAGE` 设为本地 linuxdeploy AppImage 路径以复用工具，或执行 `task release -- --no-appimage` 跳过该格式。
+- **云端**使用当前分支或标签对应的远端提交。首次使用前需将新版工作流推送到 GitHub。命令提交构建请求后返回，在 Actions 查看进度。Linux amd64、Windows amd64、macOS arm64 全部构建和检查通过后统一上传。macOS 使用临时签名，未公证。
+
+### 单独上传已有文件
 
 发布脚本从 `release/` 根目录选取当前版本的桌面发行包。使用 GitHub CLI 登录后再执行上传。目标 Release 不存在时会自动创建，同名文件会被覆盖。发布前可通过 `--version`、`--tag`、`--files` 和 `--dry-run` 检查选中的文件。
 

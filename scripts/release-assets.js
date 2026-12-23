@@ -1,3 +1,4 @@
+export const repository = 'Swkings/MQTT-Nexus';
 export const architectures = ['amd64', 'arm64'];
 
 export function releaseAssets(version, arch) {

@@ -66,4 +66,16 @@ tasks:
   upload:
     desc: Upload release assets to GitHub Releases
     cmds:
-      - npm run release:upload
+      - npm run release:upload -- {{.CLI_ARGS}}
+
+  release:
+    desc: Build and upload local packages (Linux also builds Windows). Use -- --dry-run to build only.
+    env:
+      GOARCH: '{{.ARCH | default ARCH}}'
+    cmds:
+      - node scripts/release.js {{.CLI_ARGS}}
+
+  release:all:
+    desc: Build and publish Linux, Windows and macOS packages with GitHub Actions
+    cmds:
+      - node scripts/release.js --all {{.CLI_ARGS}}
