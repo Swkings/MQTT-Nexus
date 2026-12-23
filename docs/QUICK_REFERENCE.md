@@ -61,5 +61,5 @@ task release:all               # 触发 GitHub Actions 三平台发布
 发布脚本从 `release/` 根目录选取当前版本的桌面发行包。使用 GitHub CLI 登录后再执行上传。目标 Release 不存在时会自动创建，同名文件会被覆盖。发布前可通过 `--version`、`--tag`、`--files` 和 `--dry-run` 检查选中的文件。
 
 ```bash
-npm run release:upload -- --version 2.0.1 --tag v2.0.1 --dry-run
+npm run release:upload -- --version 2.0.2 --tag v2.0.2 --dry-run
 ```
