@@ -40,5 +40,5 @@ npm run test:desktop
 发布脚本从 `release/` 根目录选取当前版本的桌面发行包。使用 GitHub CLI 登录后再执行上传。目标 Release 不存在时会自动创建，同名文件会被覆盖。发布前可通过 `--version`、`--tag`、`--files` 和 `--dry-run` 检查选中的文件。
 
 ```bash
-npm run release:upload -- --version 1.3.0 --tag v1.3.0 --dry-run
+npm run release:upload -- --version 2.0.0 --tag v2.0.0 --dry-run
 ```
