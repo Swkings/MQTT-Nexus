@@ -22,6 +22,18 @@ interface Syntax {
 }
 
 const jsonKey = ({ key, name }: Field) => key === name ? '' : ` // JSON key ${JSON.stringify(key)}`;
+const block = (fields: string) => fields ? `{\n${fields}\n}` : '{}';
+
+function alignGoFields(fields: Field[]) {
+  // Ignore exceptionally wide columns so one oversized key cannot pad every other line.
+  const width = (column: 'name' | 'type') =>
+    fields.reduce((max, field) => field[column].length > 48 ? max : Math.max(max, field[column].length), 0);
+  const names = width('name');
+  const types = width('type');
+  return fields.map(field => ({
+    ...field, name: field.name.padEnd(names), type: field.type.padEnd(types),
+  }));
+}
 
 const syntax: Record<Language, Syntax> = {
   go: {
@@ -33,7 +45,7 @@ const syntax: Record<Language, Syntax> = {
       const tag = JSON.stringify(key === '-' ? '-,' : key).replaceAll('`', '\\x60');
       return `\t${name} ${type} \`json:${tag}\``;
     },
-    object: (name, fields) => `type ${name} struct {\n${fields}\n}`,
+    object: (name, fields) => fields ? `type ${name} struct ${block(fields)}` : `type ${name} struct{}`,
     alias: (name, type) => `type ${name} ${type}`,
   },
   python: {
@@ -54,7 +66,7 @@ const syntax: Record<Language, Syntax> = {
     array: item => `${item}[]`,
     nullable: type => `(${type} | null)`,
     field: ({ name, type, missing }) => `  ${name}${missing ? '?' : ''}: ${type};`,
-    object: (name, fields) => `export interface ${name} {\n${fields}\n}`,
+    object: (name, fields) => `export interface ${name} ${block(fields)}`,
     alias: (name, type) => `export type ${name} = ${type};`,
   },
   cpp: {
@@ -63,7 +75,7 @@ const syntax: Record<Language, Syntax> = {
     array: item => `std::vector<${item}>`,
     nullable: type => `std::optional<${type}>`,
     field: field => `    ${field.type} ${field.name};${jsonKey(field)}`,
-    object: (name, fields) => `struct ${name} {\n${fields}\n};`,
+    object: (name, fields) => `struct ${name} ${block(fields)};`,
     alias: (name, type) => `using ${name} = ${type};`,
   },
   java: {
@@ -72,7 +84,7 @@ const syntax: Record<Language, Syntax> = {
     array: item => `List<${item}>`,
     nullable: type => type,
     field: field => `    private ${field.type} ${field.name};${jsonKey(field)}`,
-    object: (name, fields, root) => `${root ? 'public ' : ''}class ${name} {\n${fields}\n}`,
+    object: (name, fields, root) => `${root ? 'public ' : ''}class ${name} ${block(fields)}`,
     alias: (name, type) => type.startsWith('List<')
       ? `public class ${name} extends ${type.replace('List<', 'ArrayList<')} {}`
       : `public class ${name} {\n    private ${type} value;\n}`,
@@ -160,7 +172,8 @@ export function generateCode(json: unknown, lang: Language, rootName = 'Message'
         return { key, type: infer(column, type + (pascalCase(key) || 'Field'), missing, depth + 1), missing };
       });
       const used = new Set<string>();
-      const lines = fields.map(field => format.field({ ...field, name: fieldName(field.key, lang, types, used) }));
+      const named = fields.map(field => ({ ...field, name: fieldName(field.key, lang, types, used) }));
+      const lines = (lang === 'go' ? alignGoFields(named) : named).map(format.field);
       declarations.push(format.object(type, lines.join('\n'), type === root));
     } else if (values.every(value => typeof value === 'number')) {
       type = values.every(Number.isSafeInteger) ? format.integer : format.decimal;
@@ -176,5 +189,5 @@ export function generateCode(json: unknown, lang: Language, rootName = 'Message'
 
   const type = infer([json], root);
   if (type !== root) declarations.push(format.alias(root, type));
-  return [format.header, ...declarations].filter(Boolean).join('\n\n');
+  return [format.header, ...declarations].filter(Boolean).join(lang === 'python' ? '\n\n\n' : '\n\n') + '\n';
 }

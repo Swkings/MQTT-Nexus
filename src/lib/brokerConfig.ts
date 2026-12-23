@@ -1,6 +1,7 @@
 import type { BrokerConfig } from '../types';
 import { parseHost, protocols } from './brokerForm';
 import { brokerUrl, parseBrokers } from './config';
+import { jsonErrorPosition } from './jsonFormat';
 import { isValidTopicFilter } from './topics';
 
 const fields = new Set<string>([
@@ -33,14 +34,16 @@ function explainInvalidBroker(value: Record<string, unknown>): string {
   return 'Invalid broker settings.';
 }
 
-export function parseBrokerConfig(text: string): { brokers: BrokerConfig[] } | { error: string } {
+export function parseBrokerConfig(text: string): { brokers: BrokerConfig[] } | {
+  error: string;
+  position?: { line: number; column: number };
+} {
   let values: unknown;
   try {
     values = JSON.parse(text);
   } catch (error) {
-    // JSON.parse messages can include snippets containing credentials. Only extract the line.
-    const line = error instanceof SyntaxError && /\bline (\d+) column \d+\)?$/i.exec(error.message);
-    return { error: `Invalid JSON${line ? ` on line ${line[1]}` : ''}. Check quotes, commas and brackets.` };
+    const position = jsonErrorPosition(text, error);
+    return { position, error: `Invalid JSON on line ${position.line}, column ${position.column}. Check quotes, commas and brackets.` };
   }
   if (!Array.isArray(values)) return { error: 'Expected a JSON array of brokers.' };
 

@@ -8,6 +8,7 @@ import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
 import { AppUpdates } from './AppUpdates';
 import { BrokerConnection } from './BrokerConnection';
+import { IconButton } from './IconButton';
 import { SearchField } from './SearchField';
 import { StorageSettings } from './StorageSettings';
 import { SubscriptionPanel } from './SubscriptionPanel';
@@ -18,7 +19,6 @@ interface BrokerSidebarProps {
   onActiveVisible: (visible: boolean) => void;
   onSelect: (broker: BrokerConfig) => void;
   onAdd: () => void;
-  onManage: () => void;
   onEdit: (broker: BrokerConfig) => void;
   onDelete: (broker: BrokerConfig) => void;
   onTopics: () => void;
@@ -29,7 +29,7 @@ interface BrokerSidebarProps {
 }
 
 export function BrokerSidebar({
-  brokers, session, onActiveVisible, onSelect, onAdd, onManage, onEdit, onDelete, onTopics, onOpenLibrary, onExportConfig, onImportConfig, notify,
+  brokers, session, onActiveVisible, onSelect, onAdd, onEdit, onDelete, onTopics, onOpenLibrary, onExportConfig, onImportConfig, notify,
 }: BrokerSidebarProps) {
   const [search, setSearch] = useState('');
   const [storageOpen, setStorageOpen] = useState(false);
@@ -61,24 +61,14 @@ export function BrokerSidebar({
           <span className="nx-count" title={`${visible.length} of ${brokers.length} in sidebar`}>
             {visible.length}{visible.length !== brokers.length && `/${brokers.length}`}
           </span>
-          <button type="button" onClick={onManage} className="nx-icon ml-auto h-7 w-auto px-1.5 text-xs"
-            aria-label="Manage brokers" title="Choose which brokers appear in the sidebar">
-            Manage
-          </button>
-          <button type="button" onClick={onAdd} className="nx-icon h-7 w-auto gap-1 bg-(--accent-soft) px-2 text-xs text-(--accent)" title="Add broker" aria-label="Add broker">
-            <Plus size={15} /> Add
-          </button>
+          <IconButton icon={Plus} label="Add broker" className="-mr-1.5 ml-auto" onClick={onAdd} aria-haspopup="dialog" />
         </header>
         <SearchField label="Search brokers" value={search} onChange={setSearch} />
         <ul className="mt-2 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
           {filtered.length === 0 && (
             <li className="px-2 py-5 text-center text-xs text-(--text-secondary)">
-              {!brokers.length ? 'No saved brokers' : visible.length ? 'No matching brokers' : 'All brokers are hidden'}
-              {visible.length < brokers.length && (
-                <button className="mx-auto mt-2 block font-medium text-(--accent) hover:underline" onClick={onManage}>
-                  View all brokers
-                </button>
-              )}
+              {!brokers.length ? 'No saved brokers' : visible.length ? 'No matching brokers'
+                : 'All brokers are hidden. Open the Brokers tab to show them.'}
             </li>
           )}
           {filtered.map(broker => {
@@ -126,26 +116,11 @@ export function BrokerSidebar({
         </ul>
       </section>
       {active && <SubscriptionPanel {...session} onTopics={onTopics} />}
-      <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-1 border-t px-2 py-2.5">
-        <button className="nx-icon mr-auto w-auto gap-1.5 px-1.5" onClick={onOpenLibrary} title="Manage saved libraries">
-          <Library size={16} /> Library
-        </button>
-        <button
-          type="button"
-          className="nx-icon"
-          title="Message storage"
-          aria-label="Message storage"
-          aria-haspopup="dialog"
-          onClick={() => setStorageOpen(true)}
-        >
-          <HardDrive size={16} />
-        </button>
-        <button className="nx-icon" onClick={() => fileInput.current?.click()} title="Import configuration" aria-label="Import configuration">
-          <Upload size={15} />
-        </button>
-        <button className="nx-icon" onClick={onExportConfig} title="Export configuration with saved credentials" aria-label="Export configuration">
-          <Download size={15} />
-        </button>
+      <footer className="mt-auto flex shrink-0 flex-wrap items-center justify-evenly gap-1 border-t px-2 py-2.5">
+        <IconButton icon={Library} label="Manage saved libraries" aria-haspopup="dialog" onClick={onOpenLibrary} />
+        <IconButton icon={HardDrive} label="Message storage" aria-haspopup="dialog" onClick={() => setStorageOpen(true)} />
+        <IconButton icon={Upload} label="Import configuration" onClick={() => fileInput.current?.click()} />
+        <IconButton icon={Download} label="Export configuration" title="Export configuration with saved credentials" onClick={onExportConfig} />
         <AppUpdates notify={notify} />
         <input
           type="file"

@@ -5,6 +5,7 @@ import { historyTimeline } from '../lib/historyTimeline';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
 import { HistoryPicker } from './HistoryPicker';
+import { IconButton } from './IconButton';
 import { fieldClass, labelClass } from './LibraryFields';
 import { EmptyMessages, MessageCard } from './MessageCard';
 
@@ -120,11 +121,8 @@ function HistoryResults({ brokerId, topic, visible }: HistoryTarget & { visible:
           <span className={autoRefresh ? 'text-(--accent)' : 'text-(--text-primary)'}>Auto-refresh</span>
           {autoRefresh && <span className="nx-count">{paused ? 'Paused' : `${refreshSeconds}s`}</span>}
         </button>
-        <button id="history-order" className="nx-icon w-auto gap-1.5 px-1.5 text-xs" type="button"
-          aria-label={sortLabel} title={sortLabel} onClick={() => setAscending(!ascending)}>
-          {ascending ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
-          <span>{ascending ? 'Oldest' : 'Newest'}<span className="hidden @[400px]/history:inline"> first</span></span>
-        </button>
+        <IconButton id="history-order" icon={ascending ? ArrowUp : ArrowDown} label={sortLabel}
+          onClick={() => setAscending(!ascending)} />
         <div className="ml-auto flex w-full items-center justify-between gap-2 @[500px]/history:w-auto">
           {page && <span className="nx-count hidden @[720px]/history:inline" title="Displayed messages">{count} {count === 1 ? 'message' : 'messages'}</span>}
           <label className="flex items-center gap-2">

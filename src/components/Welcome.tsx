@@ -3,6 +3,7 @@ import { ArrowRight, ChevronDown, Pencil, Plus, Server } from 'lucide-react';
 import { brokerUrl } from '../lib/config';
 import { brokerTopics, subscriptionPlan } from '../lib/topics';
 import type { BrokerConfig } from '../types';
+import { IconButton } from './IconButton';
 
 interface WelcomeProps {
   brokers: BrokerConfig[];
@@ -25,10 +26,7 @@ export function Welcome({ brokers, onSelect, onAdd, onEdit }: WelcomeProps) {
           <div className="rounded-xl border bg-(--bg-secondary) p-4 text-left shadow-sm sm:p-5">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-medium text-(--text-secondary)">Saved broker</span>
-              <button type="button" className="nx-icon -mr-1 h-7 w-auto gap-1.5 px-1.5 text-xs"
-                onClick={() => onEdit(broker)} title="Edit selected broker">
-                <Pencil size={13} /> Edit
-              </button>
+              <IconButton icon={Pencil} label="Edit selected broker" className="-mr-1" onClick={() => onEdit(broker)} />
             </div>
             <label className="relative flex min-w-0 items-center gap-3 rounded-lg border border-(--border-strong) bg-(--input) px-3 py-2.5 hover:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)">
               <Server size={17} className="shrink-0 text-(--accent)" />

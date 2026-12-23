@@ -84,6 +84,33 @@
     --wails-draggable: no-drag;
   }
 
+  .nx-code {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 22px;
+    tab-size: 4;
+    font-variant-ligatures: none;
+  }
+  .nx-json-key { color: #7dd9dc; }
+  .nx-json-string { color: #efc089; }
+  .nx-json-number { color: #91bcff; }
+  .nx-json-literal { color: #ceb3ff; }
+  .theme-light .nx-json-key { color: #076864; }
+  .theme-light .nx-json-string { color: #954114; }
+  .theme-light .nx-json-number { color: #1e54ba; }
+  .theme-light .nx-json-literal { color: #6c37ac; }
+  .nx-line-number {
+    flex: none;
+    min-width: 3rem;
+    padding-inline: 6px 10px;
+    text-align: right;
+    font-size: 11px;
+    color: var(--text-tertiary);
+    border-right: 1px solid var(--border-primary);
+    user-select: none;
+  }
+  .nx-line-number::before { content: attr(data-line); }
+
   .nx-icon, .nx-button, .nx-primary {
     display: inline-flex;
     flex-shrink: 0;

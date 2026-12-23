@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Inbox, Pause, Play, SearchX } from 'lucide-react';
 import type { MqttMessage } from '../hooks/useMqtt';
 import { filterMessages } from '../lib/messages';
-import { cn } from '../lib/utils';
+import { IconButton } from './IconButton';
 import { EmptyMessages, MessageCard } from './MessageCard';
 import { SearchField } from './SearchField';
 
@@ -50,26 +50,11 @@ export function MessageFeed({ messages, actions }: MessageFeedProps) {
         {(paused || hovered) && (
           <span className="mr-1 text-xs font-medium whitespace-nowrap text-(--accent)">{paused ? 'Paused' : 'On hold'}</span>
         )}
-        <button
-          type="button"
-          disabled={!messages.length}
-          onClick={() => setPaused(paused ? null : snapshot)}
-          className={cn('nx-icon', paused && 'bg-(--accent-soft) text-(--accent)')}
-          title={pauseLabel}
-          aria-label={pauseLabel}
-          aria-pressed={!!paused}
-        >
-          {paused ? <Play size={16} /> : <Pause size={16} />}
-        </button>
-        <button
-          type="button"
-          className="nx-icon"
-          title={sortLabel}
-          aria-label={sortLabel}
-          onClick={() => setOldestFirst(!oldestFirst)}
-        >
-          {oldestFirst ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-        </button>
+        <IconButton icon={paused ? Play : Pause} label={pauseLabel} aria-pressed={!!paused}
+          className="aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent)"
+          disabled={!messages.length} onClick={() => setPaused(paused ? null : snapshot)} />
+        <IconButton icon={oldestFirst ? ArrowUp : ArrowDown} label={sortLabel}
+          onClick={() => setOldestFirst(!oldestFirst)} />
         {actions}
       </div>
       <div

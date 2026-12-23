@@ -168,7 +168,7 @@
     const disconnect = '[aria-label="Disconnect Loopback"]';
     await waitFor('#brokers ' + disconnect);
     for (const [query, show] of [['127.0.0.1', false], ['Loopback', true]]) {
-      await click('#brokers [aria-label="Manage brokers"]');
+      await click('nav [aria-label="Brokers"]');
       await waitFor('#broker-manager ' + toggle);
       await input(search, 'no-such-broker');
       await waitFor(`#broker-manager:not(:has(${toggle}))`);
@@ -184,10 +184,22 @@
         await input(editor, '[');
         await waitFor('#broker-configuration [role="alert"]');
         await waitFor(save + ':disabled');
+        await click('#broker-configuration [aria-label="Go to JSON error"]');
+        if (document.activeElement !== get(editor) || get(editor).selectionStart !== 1) throw new Error('JSON error jump failed');
+        const longLine = JSON.stringify(brokers) + ' '.repeat(500);
+        await input(editor, longLine + '?');
+        await waitFor('#broker-configuration [role="alert"]', `column ${longLine.length + 1}`);
+        await click('#broker-configuration [aria-label="Go to JSON error"]');
+        if (get(editor).selectionStart !== longLine.length || get(editor).scrollLeft <= 0) {
+          throw new Error('JSON error is outside the visible line');
+        }
         brokers.push({
           ...brokers[0], id: 'loop-copy', name: 'Loopback copy', clientId: 'desktop-copy', showInSidebar: false,
         });
         await input(editor, JSON.stringify(brokers));
+        await click('#broker-configuration [aria-label="Format JSON"]:enabled');
+        await waitFor(editor, JSON.stringify(brokers, null, 2));
+        await waitFor('#broker-configuration .nx-json-key');
         await click(save + ':enabled');
         const copy = 'input[type="checkbox"][aria-label="Show Loopback copy in sidebar"]:not(:checked)';
         await waitFor('body:not(:has(#broker-configuration)) #broker-manager ' + copy);
@@ -300,6 +312,10 @@
     if (!get('[aria-label="Connect to Loopback"]')) throw new Error('History started a live connection');
   }
   try {
+    if (get('#brokers [aria-label="Manage brokers"]')) throw new Error('Duplicate broker management entry');
+    await click('#brokers [aria-label="Manage saved libraries"]');
+    await waitFor('dialog [aria-label="Library categories"]');
+    await click('dialog [aria-label="Close"]');
     await checkBrokerTopics();
     await click('[aria-label="Check for updates"]');
     await waitFor('dialog', 'Updates unavailable');
@@ -325,10 +341,10 @@
     await waitFor('[aria-label="Subscribe to /#"][aria-pressed="false"]:enabled');
     await click('[aria-label="Add to favorites /#"]');
     await waitFor('[aria-label="Remove from favorites /#"]');
-    await click('#brokers button', 'Topics');
+    await click('#brokers [aria-label="Choose saved topics"]');
     await pick('/#');
     await unchecked('/#');
-    await click('#brokers button', 'Topics');
+    await click('#brokers [aria-label="Choose saved topics"]');
     await pick('/mqtt_backend/#');
     await unchecked('/mqtt_backend/#');
     // Keep the broker's pre-click assertion independent of WebView timing.
@@ -349,7 +365,7 @@
     await checkTree(['/', '/nexus', '/nexus/initial']);
 
     await unchecked('/mqtt_backend/#');
-    await click('#brokers button', 'Topics');
+    await click('#brokers [aria-label="Choose saved topics"]');
     await pick('Quick');
     await unchecked('quick/+');
     await unchecked('/#');
@@ -357,7 +373,7 @@
     await click('[aria-label="Subscribe to quick/+"]');
     await waitFor('[aria-label="Unsubscribe from quick/+"]');
     await checkMessage('quick/sample');
-    await click('#brokers button', 'Topics');
+    await click('#brokers [aria-label="Choose saved topics"]');
     await pick('quick/+ from Quick');
     await click('[aria-label="Unsubscribe from quick/+"]');
     await unchecked('quick/+');
@@ -374,6 +390,9 @@
     await click('[aria-label="Subscribe to /nexus/+"]');
     await checkSelectedTopics();
     await checkMessage('/mqtt_backend/status');
+    await click('[aria-label="Toggle recent messages"][aria-pressed="false"]');
+    await click('[aria-label="Close recent messages"]');
+    await waitFor('[aria-label="Toggle recent messages"][aria-pressed="false"]');
     await click('#brokers li[data-connection="connected"] [aria-label="Disconnect"]');
     await waitFor('#brokers li[data-connection="disconnected"] [role="status"]', 'Disconnected');
     await click('#brokers li[data-connection="disconnected"] [aria-label="Reconnect"]');
@@ -381,6 +400,9 @@
     await click('nav [title="Publish"]');
     await click('[aria-label="Topic source"] button', 'Custom');
     await input('input#publish-topic', '/nexus/smoke');
+    await input('#publish-message', '{"id":9007199254740993}');
+    await click('form:has(#publish-topic) [aria-label="Format JSON"]');
+    await waitFor('#publish-message', '{\n  "id": 9007199254740993\n}');
     await input('#publish-message', '烟雾测试');
     await checkBrokerManager();
     await click('form:has(#publish-topic) button[type="submit"]:enabled');

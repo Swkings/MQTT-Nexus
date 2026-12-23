@@ -1,12 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, ArrowLeft, Braces, CheckCircle2, EyeOff, FileJson, PanelLeft, RotateCcw, Save,
+  AlertCircle, ArrowLeft, Braces, CheckCircle2, Crosshair, EyeOff, FileJson, PanelLeft, RotateCcw, Save,
 } from 'lucide-react';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { parseBrokerConfig, requiresSessionReset } from '../lib/brokerConfig';
 import { isSidebarBroker, matchesBroker } from '../lib/brokers';
 import { brokerUrl } from '../lib/config';
+import { formatJson } from '../lib/jsonFormat';
 import type { BrokerConfig } from '../types';
+import { IconButton } from './IconButton';
+import { JsonEditor } from './JsonEditor';
 import { SearchField } from './SearchField';
 import { WindowHeader } from './WindowHeader';
 
@@ -20,7 +23,6 @@ interface BrokerConfigurationProps {
 export function BrokerConfiguration({ brokers, active, onSave, onClose }: BrokerConfigurationProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const gutter = useRef<HTMLPreElement>(null);
   const confirm = useConfirm();
   const [original] = useState(() => JSON.stringify(brokers.map(item => ({
     ...item, showInSidebar: isSidebarBroker(item),
@@ -33,8 +35,7 @@ export function BrokerConfiguration({ brokers, active, onSave, onClose }: Broker
   const result = useMemo(() => parseBrokerConfig(text), [text]);
   const preview = 'brokers' in result ? result.brokers : undefined;
   const error = 'error' in result ? result.error : writeError;
-  const lineCount = text.split('\n').length;
-  const lineNumbers = useMemo(() => Array.from({ length: lineCount }, (_, i) => i + 1).join('\n'), [lineCount]);
+  const position = 'position' in result ? result.position : undefined;
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -46,6 +47,17 @@ export function BrokerConfiguration({ brokers, active, onSave, onClose }: Broker
   function update(value: string) {
     setText(value);
     setWriteError('');
+  }
+
+  function format() {
+    if (saving || position) return;
+    const formatted = formatJson(text);
+    if (formatted === null) {
+      setWriteError('This JSON is too deeply nested to format.');
+      return;
+    }
+    update(formatted);
+    editor.current?.focus();
   }
 
   async function canDiscard() {
@@ -78,16 +90,36 @@ export function BrokerConfiguration({ brokers, active, onSave, onClose }: Broker
     }
   }
 
+  function reveal(offset: number, length: number) {
+    const input = editor.current!;
+    input.focus();
+    input.setSelectionRange(offset, offset + length);
+    const lines = text.slice(0, offset).split('\n');
+    const style = getComputedStyle(input);
+    input.scrollTop = Math.max(0, (lines.length - 4) * parseFloat(style.lineHeight));
+    // Minified JSON may put the entire configuration on one long line.
+    if (input.scrollWidth > input.clientWidth) {
+      const context = document.createElement('canvas').getContext('2d');
+      if (context) {
+        context.font = `${style.fontSize} ${style.fontFamily}`;
+        const width = context.measureText(lines[lines.length - 1]).width;
+        input.scrollLeft = Math.max(0, width - input.clientWidth / 2);
+      }
+    }
+  }
+
   function locate(index: number) {
-    const input = editor.current;
     // Match JSON strings so an escaped "id" inside a field cannot become a target.
     const ids = [...text.matchAll(/"(?:\\.|[^"\\])*"\s*:/g)].filter(match => JSON.parse(match[0].slice(0, -1)) === 'id');
     const offset = ids[index]?.index;
-    if (!input || offset === undefined) return;
-    input.focus();
-    input.setSelectionRange(offset, offset + 4);
-    const row = text.slice(0, offset).split('\n').length - 1;
-    input.scrollTop = Math.max(0, (row - 3) * parseFloat(getComputedStyle(input).lineHeight));
+    if (offset !== undefined) reveal(offset, 4);
+  }
+
+  function locateError() {
+    if (!position) return;
+    const before = text.split('\n', position.line - 1);
+    const offset = before.reduce((count, line) => count + line.length + 1, 0) + position.column - 1;
+    reveal(offset, 1);
   }
 
   return (
@@ -98,6 +130,9 @@ export function BrokerConfiguration({ brokers, active, onSave, onClose }: Broker
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
           event.preventDefault();
           void save();
+        } else if (event.altKey && event.shiftKey && event.code === 'KeyF') {
+          event.preventDefault();
+          format();
         }
       }}>
       <div className="flex h-full flex-col">
@@ -151,25 +186,15 @@ export function BrokerConfiguration({ brokers, active, onSave, onClose }: Broker
             <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
               <FileJson size={16} className="text-(--accent)" />
               <label htmlFor="brokers-json" className="mr-auto font-mono text-[13px]">brokers.json</label>
-              <button className="nx-icon w-auto px-2 text-xs" disabled={!preview || saving}
-                onClick={() => update(JSON.stringify(JSON.parse(text), null, 2))}>
-                <Braces size={15} /> Format JSON
-              </button>
+              <IconButton icon={Braces} label="Format JSON" title="Format JSON (Alt+Shift+F)"
+                aria-keyshortcuts="Alt+Shift+F" disabled={!!position || saving} onClick={format} />
             </div>
-            <div className="flex min-h-0 flex-1 font-mono text-[13px] leading-[22px]">
-              <pre ref={gutter} aria-hidden="true"
-                className="min-w-12 shrink-0 select-none overflow-hidden border-r bg-(--bg-secondary) px-3 py-4 text-right text-(--text-tertiary)">{lineNumbers}</pre>
-              <textarea ref={editor} id="brokers-json" aria-label="Brokers JSON" value={text} readOnly={saving}
-                aria-invalid={!preview} aria-describedby="broker-config-status"
-                className="min-w-0 flex-1 resize-none bg-(--input) p-4 outline-none focus-visible:outline-none"
-                wrap="off" spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off"
-                onChange={event => update(event.target.value)}
-                onScroll={event => { if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop; }} />
-            </div>
+            <JsonEditor editor={editor} text={text} onChange={update} readOnly={saving} invalid={!preview} errorLine={position?.line} />
             <div id="broker-config-status" className="flex min-h-10 shrink-0 items-center border-t bg-(--bg-secondary) px-4 py-2 text-xs">
               {error ? (
                 <span role="alert" className="flex items-center gap-2 wrap-anywhere text-(--danger)">
                   <AlertCircle className="shrink-0" size={15} />{error}
+                  {position && <IconButton icon={Crosshair} label="Go to JSON error" onClick={locateError} />}
                 </span>
               ) : (
                 <span role="status" className="flex items-center gap-2 text-(--text-secondary)">

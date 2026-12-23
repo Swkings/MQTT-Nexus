@@ -28,20 +28,22 @@
 
 ### Manage brokers
 
-Open **Brokers** in the toolbar or **Manage** in the sidebar. Check the brokers you want in the sidebar. To start with a short list, choose **Hide all**, search by name or address, then choose **Show results**. Changes save immediately. Hiding a broker keeps its connection, subscriptions and history intact.
+Open **Brokers** in the top toolbar. Check the brokers you want in the sidebar. To start with a short list, choose **Hide all**, search by name or address, then choose **Show results**. Changes save immediately. Hiding a broker keeps its connection, subscriptions and history intact.
 
-Choose **Configuration** to edit the broker list as JSON. Select an entry in the preview to jump to its settings. Keep each `id` unchanged to preserve its history association. The editor can display saved passwords. **Save changes** validates the list and leaves the shared libraries and theme untouched.
+Choose **Configuration** to edit the broker list as JSON. Select a broker in the preview to jump to its settings, or use the crosshair beside a syntax error to find the affected line. Keep each `id` unchanged to preserve its history association. The editor can display saved passwords. **Save changes** validates the list and leaves the shared libraries and theme untouched.
+
+In the configuration editor and **Publish** payload field, click the `{}` icon or press **Alt+Shift+F** to format JSON with two-space indentation. Formatting only changes whitespace in the draft. Saving or publishing is a separate step.
 
 ### Workspace
 
 - Use the top-left buttons to show or hide **Brokers** and **Topic tree**. Drag each panel's right edge or focus it and press ← or → to adjust its width. Double-click to reset. Widths are kept for the current session. On smaller screens, the panels open over the workspace.
-- **Library → Topics** saves individual MQTT filters or groups. Enter the filters first. A name is optional. Use **Topics** in a broker or the sidebar to search by name or filter, pick one, or **Use all** for a group.
+- Click the books icon at the bottom of the sidebar and choose **Topics** to save individual MQTT filters or groups. Enter the filters first. A name is optional. When choosing saved topics, search by name or filter, pick one, or choose **Use all** for a group.
 - **Broker topics** lists the actual filters as you add them. Picking a topic keeps existing rows and leaves new ones unchecked. Check **Auto** to subscribe on connect. Use **Edit as text** to enter filters in bulk. Newly typed filters default to Auto.
-- **Subscriptions → Topics** adds rows to the current broker without reconnecting. Check a row to subscribe and uncheck to stop. Topics picked from the library stay listed when unchecked. A counter such as `1/4` means one of four topics is active.
+- The list-plus icon beside **Subscriptions** adds saved topics to the current broker without reconnecting. Check a row to subscribe and uncheck to stop. Topics picked from the library stay listed when unchecked. A counter such as `1/4` means one of four topics is active.
 - Drag the divider above **Subscriptions** or focus it and use the arrow keys to resize the panel up to half the sidebar. Double-click the divider to reset. Click the heading to collapse or restore it without changing subscriptions.
 - **Manual filters** `#` and `/#` stay unchecked on every connection and reconnect. Check the filter to enable it for this session. Adding a star never activates these two filters. Scoped filters such as `factory/#` and `/device/+/status` restore automatically once enabled. Starring a scoped filter also subscribes when connected.
 - **Topic tree** shows only topics covered by active subscriptions. Exact subscriptions appear immediately after confirmation. Wildcards show matching topics from the live message index. A topic disappears when its last matching subscription ends.
-- **Messages** shows the topic selected in **Topic tree**. Choose a topic to compare payloads, filter JSON fields, monitor charts or generate data structures. Pausing **Recent** keeps the latest message and charts live.
+- **Messages** shows the topic selected in **Topic tree**. The list icon opens recent messages. Pausing this list keeps the latest message and charts live. Use the funnel to filter JSON fields and the wrap icon to toggle long lines. **Raw** shows the original payload.
 - **Publish** keeps the draft when switching tabs on the same broker. It subscribes to the target before sending if no active filter covers it. Switching brokers clears the draft and the live view.
 
 ### Message storage
@@ -66,7 +68,7 @@ Open **History** to browse saved messages, even while disconnected. Search **Bro
 
 Choose a **Topic** to load its messages. Type to narrow the list of up to 50 suggestions, or enter a full topic name and press Enter. Saved topics remain searchable after unsubscribing. Selecting a topic in **Topic tree** fills in both fields for the active broker.
 
-Choose **Newest first** or **Oldest first** to change the order across pages. Use **From**, **To** and **Search** to filter by local time. Both endpoints are optional and the final second is inclusive. On narrow screens, choose **Date range** to show the fields.
+Click the sort arrow to switch between newest and oldest first across pages. Use **From**, **To** and **Search** to filter by local time. Both endpoints are optional and the final second is inclusive. On narrow screens, choose **Date range** to show the fields.
 
 **Auto-refresh** starts off. Turn it on to check for new messages immediately and every three seconds while History is visible. New messages appear at the bottom in ascending order and at the top in descending order. Expand a message to keep it in place during refresh. Each search freezes page boundaries, so updates can temporarily bring the displayed count above the page size. If a burst or a page boundary leaves a gap, choose **Browse latest** and page back through the saved messages.
 

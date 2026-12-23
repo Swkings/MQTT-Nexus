@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Check, ChevronDown, ChevronRight, Library, LoaderCircle, Plus, Star } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ListPlus, LoaderCircle, Plus, Star } from 'lucide-react';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import { brokerTopics, isValidTopicFilter, requiresManualSubscription } from '../lib/topics';
 import { cn } from '../lib/utils';
+import { IconButton } from './IconButton';
 
 type SubscriptionProps = Pick<BrokerSession, 'active' | 'subscriptions' | 'pending' | 'connected'
   | 'toggleSubscription' | 'favorite' | 'messageLimit' | 'setMessageLimit'>;
@@ -84,15 +85,7 @@ export function SubscriptionPanel({ onTopics, ...props }: SubscriptionProps & { 
           </button>
         </h2>
         {!collapsed && (
-          <button
-            type="button"
-            className="nx-icon w-auto gap-1 px-1.5 text-xs text-(--accent)"
-            onClick={onTopics}
-            title="Choose saved topics for this broker"
-            aria-haspopup="dialog"
-          >
-            <Library size={14} /> Topics
-          </button>
+          <IconButton icon={ListPlus} label="Choose saved topics" aria-haspopup="dialog" onClick={onTopics} />
         )}
       </header>
       <div id="subscription-controls" className={cn('min-h-0 flex-1 flex-col overflow-y-auto', collapsed ? 'hidden' : 'flex')}>

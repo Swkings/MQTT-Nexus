@@ -95,6 +95,24 @@ test('Messages and the publish preview never show an aggregate feed without a to
   assert.doesNotMatch(result, /All topics|Back to messages|unselected payload|<article/);
 });
 
+test('message toolbar actions keep their names and state without visible text', () => {
+  const message = { id: '1', topic: 'sensor', qos: 0, timestamp: 0, payload: '{"temp":21}' };
+  const html = renderToStaticMarkup(createElement(ThemeProvider, {
+    theme: { mode: 'light', overlay: 'opaque' }, setTheme: () => {},
+    children: createElement(TopicView, { topic: 'sensor', messages: [message], onClear: () => {} }),
+  }));
+  assert.match(html, /data-line="1"/);
+  assert.match(html, /class="nx-json-key">&quot;temp&quot;:/);
+  assert.match(html, /class="nx-json-number">21</);
+  for (const [label, state] of [['Toggle recent messages', 'aria-pressed'], ['Filter JSON fields', 'aria-expanded'], ['Wrap long lines', 'aria-pressed']]) {
+    const action = html.match(new RegExp(`<button [^>]*aria-label="${label}"[^>]*>.*?</button>`))?.[0];
+    assert.ok(action);
+    assert.ok(action.includes(`title="${label}"`));
+    assert.ok(action.includes(`${state}="${label === 'Wrap long lines'}"`));
+    assert.match(action, /><svg .*<\/svg><\/button>$/);
+  }
+});
+
 test('selected topic and recent messages render broker-provided markup as plain text', () => {
   const markup = '<img src=x onerror=alert(1)>';
   const message = { id: '1', topic: 'sensor', qos: 0, timestamp: 0, payload: JSON.stringify({ html: markup }), previousPayload: '' };

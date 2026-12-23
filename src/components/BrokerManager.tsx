@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { Check, FileJson, Pencil, Plug, Plus, SearchX, Server, Trash2 } from 'lucide-react';
+import { Check, FileJson, FolderOpen, Pencil, Plug, Plus, SearchX, Server, Trash2 } from 'lucide-react';
 import { isSidebarBroker, matchesBroker } from '../lib/brokers';
 import { brokerUrl } from '../lib/config';
 import { brokerTopics } from '../lib/topics';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
+import { IconButton } from './IconButton';
 import { SearchField } from './SearchField';
 
 interface BrokerManagerProps {
@@ -50,14 +51,14 @@ export function BrokerManager({
       <div className="mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 flex-col px-3 py-4 @xl:px-6 @xl:py-6 @4xl:px-8">
         <header className="flex flex-wrap items-center gap-2">
           <h1 id="manager-heading" className="mr-auto text-xl font-semibold tracking-tight">Manage brokers</h1>
-          <button className="nx-button h-8 @max-xl:px-2" aria-label="Broker configuration" title="Edit broker configuration as JSON" onClick={onConfigure}>
+          <button className="nx-button h-8 @max-xl:w-8 @max-xl:px-0" aria-label="Broker configuration" title="Edit broker configuration as JSON" onClick={onConfigure}>
             <FileJson size={15} /> <span className="@max-xl:sr-only">Configuration</span>
           </button>
-          <button className="nx-button h-8 @max-xl:px-2" aria-label="Add broker" title="Add broker" onClick={onAdd}>
+          <button className="nx-button h-8 @max-xl:w-8 @max-xl:px-0" aria-label="Add broker" title="Add broker" onClick={onAdd}>
             <Plus size={15} /> <span className="@max-xl:sr-only">Add broker</span>
           </button>
-          <button className="nx-primary h-8 @max-xl:px-2" onClick={onDone} aria-label="Done" title="Return to workspace">
-            <Check size={15} /> Done
+          <button className="nx-primary h-8 @max-xl:w-8 @max-xl:px-0" onClick={onDone} aria-label="Done" title="Return to workspace">
+            <Check size={15} /> <span className="@max-xl:sr-only">Done</span>
           </button>
         </header>
         <p className="mt-1.5 text-[13px] text-(--text-secondary)">
@@ -111,7 +112,7 @@ export function BrokerManager({
                     <th>Broker</th>
                     <th className="hidden w-[33%] @2xl:table-cell">Address</th>
                     <th className="hidden w-28 text-center @4xl:table-cell">Topics</th>
-                    <th className="w-[110px] pr-4 text-right @lg:w-[174px]">Actions</th>
+                    <th className="w-[116px] pr-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -145,17 +146,12 @@ export function BrokerManager({
                         <td className="hidden text-center tabular-nums text-(--text-secondary) @4xl:table-cell"
                           title={topics.join('\n')}>{topics.length}</td>
                         <td>
-                          <div className="flex items-center justify-end gap-0.5 pr-1.5 @lg:pr-3">
-                            <button className="nx-icon text-(--accent) @lg:mr-1 @lg:w-auto @lg:gap-1.5 @lg:px-2 @lg:text-xs"
-                              aria-label={`${open} ${item.name}`} title={open} onClick={() => onOpen(item)}>
-                              <Plug size={15} /><span className="@max-lg:sr-only">{open}</span>
-                            </button>
-                            <button className="nx-icon" aria-label={`Edit ${item.name}`} title="Edit broker" onClick={() => onEdit(item)}>
-                              <Pencil size={14} />
-                            </button>
-                            <button className="nx-icon hover:text-(--danger)" aria-label={`Delete ${item.name}`} title="Delete broker" onClick={() => onDelete(item)}>
-                              <Trash2 size={15} />
-                            </button>
+                          <div className="flex items-center justify-end gap-0.5 pr-2">
+                            <IconButton icon={current ? FolderOpen : Plug} className="text-(--accent)"
+                              label={`${open} ${item.name}`} title={open} onClick={() => onOpen(item)} />
+                            <IconButton icon={Pencil} label={`Edit ${item.name}`} title="Edit broker" onClick={() => onEdit(item)} />
+                            <IconButton icon={Trash2} className="hover:text-(--danger)"
+                              label={`Delete ${item.name}`} title="Delete broker" onClick={() => onDelete(item)} />
                           </div>
                         </td>
                       </tr>

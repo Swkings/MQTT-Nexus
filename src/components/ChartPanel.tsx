@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CartesianGrid, LineChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { X } from 'lucide-react';
+import { ListX, X } from 'lucide-react';
 import type { MqttMessage } from '../hooks/useMqtt';
 import { formatTime, parsePayload, readField, type Field } from '../lib/messages';
+import { IconButton } from './IconButton';
 
 interface ChartPanelProps {
   messages: MqttMessage[];
@@ -103,9 +104,9 @@ export function ChartPanel({ messages, charts, toggleChart, onClose }: ChartPane
   return (
     <section className="custom-scrollbar h-full overflow-y-auto">
       {charts.length > 1 && (
-        <div className="flex items-center justify-between border-b px-3 py-2 text-xs font-medium">
+        <div className="flex items-center justify-between border-b px-3 py-1 text-xs font-medium">
           Monitoring {charts.length} fields
-          <button type="button" className="text-(--accent)" onClick={onClose}>Close all</button>
+          <IconButton icon={ListX} label="Close all charts" onClick={onClose} />
         </div>
       )}
       {charts.map((field, index) => (
@@ -113,9 +114,7 @@ export function ChartPanel({ messages, charts, toggleChart, onClose }: ChartPane
           <div className="flex items-center gap-2 px-3 py-1">
             <h3 className="min-w-0 flex-1 truncate font-mono text-xs text-(--accent)" title={field.path}>{field.path}</h3>
             <span className="nx-count">{series[index].length}</span>
-            <button type="button" className="nx-icon" title={`Stop monitoring ${field.path}`} onClick={() => toggleChart(field)}>
-              <X size={15} />
-            </button>
+            <IconButton icon={X} label={`Stop monitoring ${field.path}`} onClick={() => toggleChart(field)} />
           </div>
           <div className="h-36 min-w-0">
             <Series data={series[index]} now={now} />

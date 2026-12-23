@@ -1,12 +1,13 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ChartNoAxesCombined, Check, Ellipsis, FileJson, Filter, KeyRound, X } from 'lucide-react';
-import { useTheme } from '../contexts/ThemeContext';
+import { ChartNoAxesCombined, Check, Ellipsis, Eraser, FileJson, Filter, KeyRound, List, ListFilter, WrapText, X } from 'lucide-react';
 import {
   comparePayloads, formatPayload, parsePayload,
   type Field, type Payload, type PayloadLine,
 } from '../lib/messages';
 import { cn } from '../lib/utils';
 import { CopyButton } from './CopyButton';
+import { IconButton } from './IconButton';
+import { JsonText } from './JsonText';
 import { SearchField } from './SearchField';
 
 type ViewMode = 'latest' | 'inline' | 'split' | 'raw';
@@ -20,19 +21,6 @@ interface DiffViewerProps extends Monitoring {
   payload: Payload;
   previousPayload?: string;
   compact?: boolean;
-}
-
-function highlight(text: string, light: boolean) {
-  // Let React escape untrusted message content, including strings containing markup.
-  const tokens = text.split(/("(?:\\.|[^"\\])*"(?::)?|true|false|null|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/gi);
-  return tokens.map((token, i) => {
-    if (i % 2 === 0) return token;
-    let color = light ? 'text-blue-700' : 'text-blue-300';
-    if (token.endsWith(':')) color = light ? 'text-teal-700' : 'text-teal-300';
-    else if (token.startsWith('"')) color = light ? 'text-amber-800' : 'text-amber-200';
-    else if (/^(true|false|null)$/.test(token)) color = light ? 'text-violet-700' : 'text-violet-300';
-    return <span key={i} className={color}>{token}</span>;
-  });
 }
 
 function FieldActions({ field, charts, toggleChart }: Monitoring & { field: Field }) {
@@ -106,8 +94,8 @@ function FieldPicker({ fields, selected, onChange, onClose }: FieldPickerProps) 
         <div className="-mx-3 min-w-0 flex-1">
           <SearchField label="Search fields" autoFocus value={search} onChange={setSearch} />
         </div>
-        <button type="button" className="rounded-md p-2 text-(--accent)" onClick={() => onChange([])}>Clear all</button>
-        <button type="button" className="nx-icon" title="Close fields" onClick={onClose}><X size={15} /></button>
+        <IconButton icon={Eraser} label="Clear selected fields" disabled={!selected.length} onClick={() => onChange([])} />
+        <IconButton icon={X} label="Close fields" onClick={onClose} />
       </div>
       <div className="custom-scrollbar mt-2 flex max-h-[min(18vh,9rem)] flex-wrap gap-1 overflow-auto">
         {visible.map(field => {
@@ -138,7 +126,7 @@ const ROW_BATCH = 120;
 export const DiffViewer = memo(function DiffViewer({
   payload, previousPayload, compact = false, charts, toggleChart,
 }: DiffViewerProps) {
-  const { theme } = useTheme();
+  const [wrap, setWrap] = useState(true);
   const [mode, setMode] = useState<ViewMode>(compact ? 'latest' : 'inline');
   const [selected, setSelected] = useState<Field[]>([]);
   const [showPicker, setShowPicker] = useState(false);
@@ -174,31 +162,34 @@ export const DiffViewer = memo(function DiffViewer({
     return () => observer.disconnect();
   }, [moreRows, limit]);
 
-  function renderLine(line?: PayloadLine, sign = '') {
-    if (!line) return <div />;
+  function renderLine(line: PayloadLine | undefined, number: number, sign = '') {
+    if (!line) return <div className="bg-(--bg-secondary)" />;
     return (
       <div className={cn(
-        'group flex min-h-6 min-w-0 items-start gap-1 px-2 hover:bg-(--bg-tertiary)',
+        'group flex min-h-[22px] min-w-0 items-start pr-2 hover:bg-(--bg-tertiary)',
         sign === '+' && 'bg-emerald-500/10',
         sign === '-' && 'bg-rose-500/10',
       )}>
+        <span aria-hidden="true" data-line={number} className="nx-line-number self-stretch group-hover:text-(--text-primary)" />
         {compare && (
-          <span aria-hidden="true" className={cn('w-3 shrink-0 select-none', sign === '+' ? 'text-emerald-600' : 'text-rose-500')}>
+          <span aria-hidden="true" className={cn('w-4 shrink-0 text-center select-none', sign === '+' ? 'text-(--success)' : 'text-(--danger)')}>
             {sign}
           </span>
         )}
-        <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {payload.kind === 'JSON' || line.field ? highlight(line.text, theme.mode === 'light') : line.text}
+        <span className={cn(!compare && 'pl-3', wrap ? 'min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]' : 'shrink-0 whitespace-pre')}>
+          {payload.kind === 'JSON' || line.field ? <JsonText text={line.text} /> : line.text}
         </span>
         {line.field && <FieldActions field={line.field} charts={charts} toggleChart={toggleChart} />}
       </div>
     );
   }
 
+  let previousLine = 0;
+  let latestLine = 0;
   return (
-    <div className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border border-(--border-primary) bg-(--bg-secondary) text-xs',
+    <div className={cn('flex min-h-0 flex-col overflow-hidden rounded-lg border bg-(--bg-primary) text-xs',
       compact ? 'max-h-[min(70vh,32rem)]' : 'min-h-40 flex-1')}>
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-(--border-primary) p-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-(--bg-secondary) p-1.5">
         <div role="group" aria-label="Message view" className="flex items-center gap-0.5">
           {modes.map(value => {
             const label = compact && value === 'latest' ? 'Formatted' : compact && value === 'inline' ? 'Diff' : modeLabels[value];
@@ -222,22 +213,21 @@ export const DiffViewer = memo(function DiffViewer({
         <div className="ml-auto flex flex-wrap items-center gap-1">
           {mode !== 'raw' && (fields.length > 0 || selected.length > 0) && (
             <>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-(--text-secondary) hover:bg-(--bg-tertiary)"
+              <IconButton icon={Filter} label="Filter JSON fields"
+                title={selected.length ? `Filter JSON fields (${selected.length} selected)` : 'Filter JSON fields'}
                 aria-expanded={showPicker}
-                onClick={() => setShowPicker(!showPicker)}
-              >
-                <Filter size={13} /> Fields {selected.length > 0 && `(${selected.length})`}
-              </button>
+                className={cn((showPicker || selected.length > 0) && 'bg-(--accent-soft) text-(--accent)')}
+                onClick={() => setShowPicker(!showPicker)} />
               {selected.length > 0 && (
-                <button type="button" aria-pressed={filtered} onClick={() => setShowOnly(!showOnly)} className="rounded-md p-1 text-(--accent)">
-                  {filtered ? 'Show all' : 'Selected only'}
-                </button>
+                <IconButton icon={filtered ? List : ListFilter} label={filtered ? 'Show all fields' : 'Show selected fields only'}
+                  aria-pressed={filtered} className="aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent)"
+                  onClick={() => setShowOnly(!showOnly)} />
               )}
             </>
           )}
-          {!split && <CopyButton title="Copy payload" className="p-2" text={copyLatest} />}
+          <IconButton icon={WrapText} label="Wrap long lines" aria-pressed={wrap} onClick={() => setWrap(!wrap)}
+            className="aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent)" />
+          {!split && <CopyButton title="Copy payload" className="nx-icon" text={copyLatest} />}
         </div>
       </div>
       {showPicker && mode !== 'raw' && (
@@ -250,9 +240,10 @@ export const DiffViewer = memo(function DiffViewer({
       )}
       <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
         {mode === 'raw' ? (
-          <pre className="p-3 font-mono leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{payload.raw}</pre>
+          <pre className={cn('nx-code p-3', wrap && 'whitespace-pre-wrap [overflow-wrap:anywhere]')}>{payload.raw}</pre>
         ) : (
-          <div className={cn('py-2 font-mono leading-6 select-text', split && 'grid min-w-[30rem] grid-cols-2 pt-0')}>
+          <div className={cn('nx-code py-2 select-text', !wrap && 'w-max',
+            split ? 'grid min-w-[max(100%,40rem)] grid-cols-2 pt-0 [&>*:nth-child(odd)]:border-r' : 'min-w-full')}>
             {split && (
               <>
                 <div className="sticky top-0 z-10 flex items-center justify-between border-r border-(--border-primary) bg-(--bg-tertiary) px-3 py-1 font-sans">
@@ -263,12 +254,16 @@ export const DiffViewer = memo(function DiffViewer({
                 </div>
               </>
             )}
-            {rows.slice(0, limit).map(({ previous, latest, changed }, i) => (
-              <Fragment key={i}>
-                {(split || (changed && previous)) && renderLine(previous, changed ? '-' : '')}
-                {(split || latest) && renderLine(latest, changed ? '+' : '')}
-              </Fragment>
-            ))}
+            {rows.slice(0, limit).map(({ previous, latest, changed }, i) => {
+              if (previous) previousLine++;
+              if (latest) latestLine++;
+              return (
+                <Fragment key={i}>
+                  {(split || (changed && previous)) && renderLine(previous, previousLine, changed ? '-' : '')}
+                  {(split || latest) && renderLine(latest, latestLine, changed ? '+' : '')}
+                </Fragment>
+              );
+            })}
           </div>
         )}
         {moreRows && (

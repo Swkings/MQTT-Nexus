@@ -1,9 +1,11 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, Send } from 'lucide-react';
+import { AlertCircle, Braces, CheckCircle2, ChevronDown, Send } from 'lucide-react';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import type { Notice } from '../hooks/useConfig';
+import { formatJson } from '../lib/jsonFormat';
 import { isValidPublishTopic, publishTopics, scrollToTopic, TOPIC_ROW_HEIGHT, topicWindow } from '../lib/topics';
 import { cn } from '../lib/utils';
+import { IconButton } from './IconButton';
 import { TopicView } from './TopicView';
 
 export interface PublishTarget {
@@ -165,6 +167,7 @@ export function PublishPanel({ session, visible, target, onTarget }: PublishProp
   const { connected, messages, topicNames, subscriptions, active, clearMessages, publishMessage } = session;
   const { custom, draft, existing } = target;
   const [payload, setPayload] = useState('{\n  "message": "Hello MQTT"\n}');
+  const messageInput = useRef<HTMLTextAreaElement>(null);
   const [qos, setQos] = useState<0 | 1 | 2>(0);
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<Notice | null>(null);
@@ -179,6 +182,17 @@ export function PublishPanel({ session, visible, target, onTarget }: PublishProp
   if (!visible) return null;
   const topic = custom ? draft : existing;
   const valid = isValidPublishTopic(topic);
+
+  function formatDraft() {
+    const formatted = formatJson(payload);
+    if (formatted === null) {
+      setFeedback({ type: 'error', message: 'Could not format this payload as JSON. The draft is unchanged.' });
+      return;
+    }
+    setFeedback(null);
+    setPayload(formatted);
+    messageInput.current?.focus();
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -246,16 +260,25 @@ export function PublishPanel({ session, visible, target, onTarget }: PublishProp
               {topic && !valid && <p id="publish-topic-error" role="alert" className="mt-1.5 text-xs text-(--danger)">Enter a valid topic without + or #.</p>}
             </div>
             <div className="flex min-h-32 min-w-0 flex-1 flex-col gap-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-1">
-                <label className="text-[13px] font-medium" htmlFor="publish-message">Message payload</label>
+              <div className="flex flex-wrap items-center gap-1">
+                <label className="mr-auto text-[13px] font-medium" htmlFor="publish-message">Message payload</label>
                 <span id="publish-size" className="font-mono text-xs tabular-nums text-(--text-secondary)">{bytes} bytes</span>
+                <IconButton icon={Braces} label="Format JSON" title="Format JSON (Alt+Shift+F)" aria-keyshortcuts="Alt+Shift+F"
+                  disabled={!payload.trim()} onClick={formatDraft} />
               </div>
               <textarea
+                ref={messageInput}
                 id="publish-message"
                 aria-describedby="publish-size"
-                className="nx-input min-h-24 w-full min-w-0 flex-1 resize-none font-mono leading-6"
+                className="nx-input nx-code min-h-24 w-full min-w-0 flex-1 resize-none leading-[22px]"
                 spellCheck={false}
                 value={payload}
+                onKeyDown={event => {
+                  if (event.altKey && event.shiftKey && event.code === 'KeyF') {
+                    event.preventDefault();
+                    formatDraft();
+                  }
+                }}
                 onChange={event => setPayload(event.target.value)}
                 placeholder="Enter message payload"
               />

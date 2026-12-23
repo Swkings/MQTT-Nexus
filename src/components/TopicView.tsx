@@ -5,6 +5,7 @@ import { parsePayload, type Field } from '../lib/messages';
 import { cn } from '../lib/utils';
 import { DiffViewer } from './DiffViewer';
 import { EmptyMessages, MessageMeta } from './MessageCard';
+import { IconButton } from './IconButton';
 import { MessageFeed } from './MessageFeed';
 
 const ChartPanel = lazy(() => import('./ChartPanel').then(module => ({ default: module.ChartPanel })));
@@ -36,24 +37,10 @@ export function TopicView({ topic, messages, onClear, onShowTopics }: TopicViewP
 
   const actions = (
     <>
-      <button
-        type="button"
-        className="nx-icon"
-        title={fullScreen ? 'Exit full screen' : 'Full screen'}
-        aria-pressed={fullScreen}
-        onClick={() => setFullScreen(!fullScreen)}
-      >
-        {fullScreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-      </button>
-      <button
-        type="button"
-        className="nx-icon hover:text-(--danger)"
-        title="Clear all messages"
-        disabled={!messages.length}
-        onClick={onClear}
-      >
-        <Trash2 size={16} />
-      </button>
+      <IconButton icon={fullScreen ? Minimize2 : Maximize2} label={fullScreen ? 'Exit full screen' : 'Full screen'}
+        aria-pressed={fullScreen} onClick={() => setFullScreen(!fullScreen)} />
+      <IconButton icon={Trash2} label="Clear all messages" className="hover:text-(--danger)"
+        disabled={!messages.length} onClick={onClear} />
     </>
   );
 
@@ -96,25 +83,12 @@ function TopicDetails({ topic, messages, actions }: TopicDetailsProps) {
           <span className="truncate" title={topic}>{topic}</span>
           <span className="nx-count">{messages.length}</span>
         </h2>
-        <button
-          type="button"
-          className="nx-icon"
-          title="Generate code structure from JSON"
+        <IconButton icon={Code2} label="Generate code structure from JSON"
           disabled={!sample || typeof sample !== 'object'}
-          onClick={() => { if (sample && typeof sample === 'object') setCodeSample(sample); }}
-        >
-          <Code2 size={16} />
-        </button>
-        <button
-          type="button"
-          title="Toggle recent messages"
-          className={cn('nx-icon @[460px]/topic:w-auto @[460px]/topic:px-2', history && 'bg-(--accent-soft) text-(--accent)')}
-          aria-pressed={history}
-          onClick={() => setHistory(!history)}
-        >
-          <List size={16} />
-          <span className="hidden @[460px]/topic:inline">Recent</span>
-        </button>
+          onClick={() => { if (sample && typeof sample === 'object') setCodeSample(sample); }} />
+        <IconButton icon={List} label="Toggle recent messages" aria-pressed={history}
+          className="aria-pressed:bg-(--accent-soft) aria-pressed:text-(--accent)"
+          onClick={() => setHistory(!history)} />
         {actions}
       </header>
 
@@ -197,7 +171,7 @@ function HistoryPane({ messages, onClose }: { messages: MqttMessage[]; onClose: 
       />
       <MessageFeed
         messages={messages}
-        actions={<button type="button" className="nx-icon" title="Close recent messages" onClick={onClose}><X size={16} /></button>}
+        actions={<IconButton icon={X} label="Close recent messages" onClick={onClose} />}
       />
     </aside>
   );

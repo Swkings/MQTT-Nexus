@@ -116,7 +116,6 @@ export default function App() {
               notify={notify}
               onSelect={selectBroker}
               onAdd={addBroker}
-              onManage={() => showPage('brokers')}
               onEdit={editBroker}
               onDelete={deleteBroker}
               onTopics={() => setModal({ kind: 'topics' })}
