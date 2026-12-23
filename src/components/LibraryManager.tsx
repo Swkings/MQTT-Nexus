@@ -20,7 +20,7 @@ interface LibraryManagerProps {
 const categories = [
   { id: 'hosts', label: 'Hosts', icon: Server },
   { id: 'credentials', label: 'Credentials', icon: KeyRound },
-  { id: 'topics', label: 'Topic templates', icon: Hash },
+  { id: 'topics', label: 'Topics', icon: Hash },
 ] as const;
 
 function upsert<T extends LibraryItem>(items: T[], entry: T) {
@@ -47,9 +47,14 @@ function LibraryEditor({ onClose, hosts, setHosts, credentials, setCredentials, 
     setError('');
   }
 
+  function focusEditor() {
+    if (tab === 'topics') document.getElementById('library-topics')?.focus();
+    else aliasRef.current?.focus();
+  }
+
   function reset() {
     replaceDraft({ alias: '' });
-    aliasRef.current?.focus();
+    focusEditor();
   }
 
   function switchTab(next: LibraryKind) {
@@ -72,8 +77,10 @@ function LibraryEditor({ onClose, hosts, setHosts, credentials, setCredentials, 
   }
 
   function edit(item: LibraryItem) {
-    replaceDraft('topics' in item ? { ...item, topics: formatFilters(item.topics) } : item);
-    aliasRef.current?.focus();
+    replaceDraft('topics' in item ? {
+      ...item, alias: item.alias === item.topics[0] ? '' : item.alias, topics: formatFilters(item.topics),
+    } : item);
+    focusEditor();
   }
 
   function remove(id: string) {
@@ -135,8 +142,16 @@ function LibraryEditor({ onClose, hosts, setHosts, credentials, setCredentials, 
       >
         <form onSubmit={save} className="min-w-0 space-y-3" autoComplete="off">
           <h3 className="text-[13px] font-semibold">{draft.id ? 'Edit item' : 'Add item'}</h3>
+          {tab === 'topics' && (
+            <TopicFilters
+              id="library-topics"
+              label="Topic filters"
+              value={draft.topics ?? ''}
+              onChange={topics => replaceDraft({ ...draft, topics })}
+            />
+          )}
           <label className={labelClass}>
-            Name
+            {tab === 'topics' ? 'Name (optional)' : 'Name'}
             <input
               ref={aliasRef}
               data-initial-focus
@@ -177,14 +192,6 @@ function LibraryEditor({ onClose, hosts, setHosts, credentials, setCredentials, 
               />
             </>
           )}
-          {tab === 'topics' && (
-            <TopicFilters
-              id="template-topics"
-              label="Topic filters"
-              value={draft.topics ?? ''}
-              onChange={topics => replaceDraft({ ...draft, topics })}
-            />
-          )}
           {error && <p role="alert" className="text-xs text-(--danger)">{error}</p>}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button type="submit" className="nx-primary">
@@ -196,7 +203,7 @@ function LibraryEditor({ onClose, hosts, setHosts, credentials, setCredentials, 
         </form>
         <section className="min-w-0 border-t border-(--border-primary) pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
           <h3 className="mb-2 text-[13px] font-semibold">
-            Saved {tab === 'topics' ? 'topic templates' : tab}
+            Saved {tab}
             <span className="ml-1 font-normal text-(--text-secondary)">({items.length})</span>
           </h3>
           <div className="max-h-[45dvh] overflow-y-auto">

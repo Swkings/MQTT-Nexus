@@ -5,7 +5,7 @@ import { isValidTopicFilter } from './topics';
 
 const fields = new Set<string>([
   'id', 'name', 'showInSidebar', 'url', 'protocol', 'host', 'port', 'path',
-  'clientId', 'username', 'password', 'subscriptions', 'favoriteTopics',
+  'clientId', 'username', 'password', 'topics', 'subscriptions', 'favoriteTopics',
 ] satisfies (keyof BrokerConfig)[]);
 
 // The strict importer deliberately reports a generic error. Only diagnose fields on failure.
@@ -13,7 +13,7 @@ function explainInvalidBroker(value: Record<string, unknown>): string {
   if (value.showInSidebar !== undefined && typeof value.showInSidebar !== 'boolean') {
     return '"showInSidebar" must be true or false.';
   }
-  for (const key of ['subscriptions', 'favoriteTopics']) {
+  for (const key of ['topics', 'subscriptions', 'favoriteTopics']) {
     const topics = value[key];
     if (topics === undefined) continue;
     if (!Array.isArray(topics)) return `"${key}" must be an array of MQTT topic filters.`;
@@ -71,12 +71,19 @@ export function parseBrokerConfig(text: string): { brokers: BrokerConfig[] } | {
   return { brokers };
 }
 
+export function brokerSessionChanges(active: BrokerConfig, updated: BrokerConfig) {
+  const sameEndpoint = brokerUrl(active) === brokerUrl(updated);
+  const before = new Set(active.subscriptions);
+  const after = updated.subscriptions ?? [];
+  // The order in the broker editor can differ from the order of MQTT acknowledgements.
+  const subscriptionsChanged = before.size !== after.length || after.some(topic => !before.has(topic));
+  const reconnect = !sameEndpoint || subscriptionsChanged || updated.clientId !== active.clientId
+    || updated.username !== active.username || updated.password !== active.password;
+  return { sameEndpoint, subscriptionsChanged, reconnect };
+}
+
 export function requiresSessionReset(active: BrokerConfig | undefined, next: BrokerConfig[]): boolean {
   if (!active) return false;
   const updated = next.find(broker => broker.id === active.id);
-  if (!updated || brokerUrl(updated) !== brokerUrl(active) || updated.clientId !== active.clientId
-    || updated.username !== active.username || updated.password !== active.password) return true;
-  const before = active.subscriptions ?? [];
-  const after = updated.subscriptions ?? [];
-  return before.length !== after.length || before.some((topic, index) => topic !== after[index]);
+  return !updated || brokerSessionChanges(active, updated).reconnect;
 }

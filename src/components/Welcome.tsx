@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, ChevronDown, Pencil, Plus, Server } from 'lucide-react';
 import { brokerUrl } from '../lib/config';
-import { subscriptionPlan } from '../lib/topics';
+import { brokerTopics, subscriptionPlan } from '../lib/topics';
 import type { BrokerConfig } from '../types';
 
 interface WelcomeProps {
@@ -14,7 +14,10 @@ interface WelcomeProps {
 export function Welcome({ brokers, onSelect, onAdd, onEdit }: WelcomeProps) {
   const [selected, setSelected] = useState('');
   const broker = brokers.find(item => item.id === selected) ?? brokers[0];
-  const { automatic, manual, invalid } = subscriptionPlan(broker?.subscriptions);
+  const { automatic: scoped, manual, invalid } = subscriptionPlan(brokerTopics(broker));
+  const enabled = new Set(broker?.subscriptions);
+  const automatic = scoped.filter(topic => enabled.has(topic));
+  const available = scoped.filter(topic => !enabled.has(topic));
   return (
     <div className="flex h-full overflow-y-auto px-5 py-8">
       <div className="m-auto w-full min-w-0 max-w-[428px] text-center">
@@ -52,6 +55,11 @@ export function Welcome({ brokers, onSelect, onAdd, onEdit }: WelcomeProps) {
               </p>
               {!!automatic.length && (
                 <p className="truncate font-mono text-(--text-primary)" title={automatic.join('\n')}>{automatic.join(' · ')}</p>
+              )}
+              {!!available.length && (
+                <p className="truncate" title={available.join('\n')}>
+                  Available in Subscriptions <code className="text-(--text-primary)">{available.join(' · ')}</code>
+                </p>
               )}
               {!!manual.length && (
                 <p className="text-(--warning)">Enable <code>{manual.join(', ')}</code> manually after connecting.</p>

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { TopicTree } from '../src/components/TopicTree';
 import {
   buildTopicTree, isValidPublishTopic, isValidTopicFilter, matchesTopicFilter, publishTopics,
-  requiresManualSubscription, scrollToTopic, subscriptionPlan, templatePlan, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows,
+  brokerTopics, hasTopicPathAlias, requiresManualSubscription, scrollToTopic, subscriptionPlan, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows,
 } from '../src/lib/topics';
 
 test('connection and reconnect never restore root wildcards, including a template with only /#', () => {
@@ -24,28 +24,26 @@ test('connection and reconnect never restore root wildcards, including a templat
   assert.equal(requiresManualSubscription('factory/#'), false);
 });
 
-test('adding a template keeps saved filters and only requests missing subscriptions', () => {
-  const saved = ['a/#', 'b', '/#'];
-  const filters = ['b', 'a/#', 'new/+', 'new/+', '#', '/#', ' b'];
-  const plan = templatePlan(filters, saved, ['a/#'], 'add');
-  assert.deepEqual(plan.next, ['a/#', 'b', '/#', 'new/+', '#', ' b']);
-  assert.deepEqual(plan.subscribe, ['b', 'new/+', ' b']);
-  assert.deepEqual(plan.manual, ['#', '/#']);
-  assert.deepEqual(saved, ['a/#', 'b', '/#']);
-  assert.deepEqual(templatePlan(filters, saved, ['a/#'], 'add', ['/#']).subscribe, ['b', 'new/+', ' b', '/#']);
+test('configured topics are visible independently of active and legacy subscriptions', () => {
+  const broker = { topics: ['branch/+', 'a', '/#', ' a'], subscriptions: ['a', 'b', '/#'] };
+  assert.deepEqual(brokerTopics(broker), ['branch/+', 'a', '/#', ' a', 'b']);
+  assert.deepEqual(subscriptionPlan(broker.subscriptions).automatic, ['a', 'b']);
+  assert.deepEqual(brokerTopics({ subscriptions: ['old/#'] }), ['old/#']);
+  assert.deepEqual(brokerTopics({ topics: broker.topics }), broker.topics);
+  assert.deepEqual(brokerTopics(), []);
 });
 
-test('a template never silently activates root wildcards, even when replacing', () => {
-  const add = templatePlan(['/#'], [], [], 'add');
-  assert.deepEqual(add.subscribe, []);
-  assert.deepEqual(add.next, ['/#']);
-  assert.deepEqual(templatePlan(['/#'], ['/#'], ['/#'], 'add', ['/#']).subscribe, []);
-  const replace = templatePlan(['#', 'a/#'], ['old', '/#'], ['a/#'], 'replace', ['#']);
-  assert.deepEqual(replace.next, ['#', 'a/#']);
-  assert.deepEqual(replace.subscribe, ['a/#']);
-  assert.deepEqual(replace.removed, ['old', '/#']);
-  assert.equal(templatePlan([], ['old'], [], 'replace').valid, false);
-  assert.equal(templatePlan(['bad/#/level'], ['old'], [], 'add').valid, false);
+test('only path-like aliases saved over root filters get a separate quick choice', () => {
+  const entry = { id: 'legacy', alias: '/mqtt_backend/#', topics: ['/#'] };
+  assert.ok(hasTopicPathAlias(entry));
+  assert.ok(hasTopicPathAlias({ ...entry, topics: ['#'] }));
+  for (const alias of ['Kitchen', '/#', '#', 'bad/#/path']) {
+    assert.equal(hasTopicPathAlias({ ...entry, alias }), false);
+  }
+  for (const topics of [[], ['other/#'], ['/#', 'room/1']]) {
+    assert.equal(hasTopicPathAlias({ ...entry, topics }), false);
+  }
+  assert.deepEqual(entry.topics, ['/#']);
 });
 
 test('filters permit whole-level wildcards and empty levels, publish targets do not allow wildcards', () => {

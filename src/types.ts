@@ -10,6 +10,7 @@ export interface BrokerConfig {
   clientId: string;
   username?: string;
   password?: string;
+  topics?: string[]; // Listed in Subscriptions even when unchecked.
   subscriptions?: string[];
   favoriteTopics?: string[];
 }

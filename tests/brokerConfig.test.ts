@@ -40,10 +40,19 @@ test('broker JSON uses the strict importer for legacy URLs, defaults and topic n
   assert.ok(broker.clientId);
   assert.deepEqual(broker.subscriptions, ['room/+']);
   assert.deepEqual(broker.favoriteTopics, []);
+  assert.equal(Object.hasOwn(broker, 'topics'), false);
   assert.equal(Object.hasOwn(broker, 'showInSidebar'), false);
   assert.match(errorFor(JSON.stringify([{ ...active, ...legacy }])), /url/);
   assert.match(errorFor(JSON.stringify([{ ...legacy, url: 'mqtt://guest:secret@[bad' }])), /url/);
   assert.match(errorFor(JSON.stringify([{ ...legacy, password: null }])), /password/);
+});
+
+test('broker JSON can add and clear configured topics without resetting the session', () => {
+  const configured = { ...active, topics: ['/mqtt_backend/#', '/#'] };
+  const result = parseBrokerConfig(JSON.stringify([configured]));
+  assert.deepEqual(result, { brokers: [configured] });
+  assert.equal(requiresSessionReset(active, [configured]), false);
+  assert.equal(requiresSessionReset(configured, [{ ...active, topics: [] }]), false);
 });
 
 test('invalid syntax and wrong document shapes give safe errors without echoing input', () => {
@@ -63,7 +72,7 @@ test('a bad broker rejects the entire array and identifies its position and fiel
     id: ['  ', 3, undefined], name: ['\t', null, undefined], showInSidebar: ['false', 1],
     protocol: ['https', 2], host: ['mqtt://localhost', ''], port: ['443', 0, 65536, 1.2],
     path: ['/#', null], clientId: [null], username: [true], password: [{ value: 'secret' }],
-    subscriptions: ['a', ['a', 'a/#/b']], favoriteTopics: [[null], ['bad+']],
+    topics: [null, 'a', [42], ['a', 'a/#/b']], subscriptions: ['a', ['a', 'a/#/b']], favoriteTopics: [[null], ['bad+']],
     misspelled: ['secret'], constructor: [false],
   })) {
     for (const value of values) {
@@ -90,6 +99,7 @@ test('session survives cosmetic edits, other broker changes and equivalent conne
     ...active, showInSidebar: true, name: 'Renamed', favoriteTopics: [], subscriptions: [...active.subscriptions!],
   };
   assert.equal(requiresSessionReset(active, [{ ...other, password: 'changed' }, cosmetic]), false);
+  assert.equal(requiresSessionReset(active, [{ ...active, subscriptions: [...active.subscriptions!].reverse() }]), false);
   const tcp = { ...active, protocol: 'mqtt', subscriptions: undefined };
   assert.equal(requiresSessionReset(tcp, [{ ...tcp, subscriptions: [], path: '/unused' }]), false);
 });

@@ -109,6 +109,7 @@ function parseBroker(value: Record<string, unknown>, legacyFavorites: string[], 
     subscriptions: topicList(value.subscriptions === undefined ? [] : value.subscriptions, recover),
     favoriteTopics: topicList(value.favoriteTopics === undefined ? legacyFavorites : value.favoriteTopics, recover),
   };
+  if (value.topics !== undefined) broker.topics = topicList(value.topics, recover);
   if (typeof value.showInSidebar === 'boolean') broker.showInSidebar = value.showInSidebar;
   else if (value.showInSidebar !== undefined) {
     if (!recover) invalid();

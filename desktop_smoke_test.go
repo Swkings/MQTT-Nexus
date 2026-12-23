@@ -62,7 +62,8 @@ func TestDesktopSmoke(t *testing.T) {
 		"mqtt_saved_topic_templates": `[
 			{"id":"narrow","alias":"Narrow","topics":["/nexus/+","other/#"]},
 			{"id":"twin","alias":"Twin","topics":["/nexus/+","other/#"]},
-			{"id":"root","alias":"Root","topics":["/#"]}
+			{"id":"root","alias":"Root","topics":["/#"]},
+			{"id":"path","alias":"/mqtt_backend/#","topics":["/#"]}
 		]`,
 	}); err != nil {
 		t.Fatal(err)
@@ -140,10 +141,9 @@ func TestDesktopSmoke(t *testing.T) {
 	}
 }
 
-// Exercise initial login, a network drop, applying a template while connected
-// and a subsequent manual reconnect with the saved filters.
+// Exercise a network drop, explicit topic selection and a manual reconnect.
 func echoMQTT(listener net.Listener, manual, drop <-chan struct{}) error {
-	for _, probe := range []string{"/outside", "/nexus/initial", "other/check", ""} {
+	for _, probe := range []string{"/outside", "/nexus/initial", ""} {
 		conn, err := listener.Accept()
 		if err != nil {
 			return err
@@ -170,7 +170,7 @@ func checkSession(conn net.Conn, manual, drop <-chan struct{}, probe string) err
 	if _, err = conn.Write([]byte{0x20, 2, 0, 0}); err != nil {
 		return err
 	}
-	pending := map[string]bool{"/nexus/+": true, "other/#": true}
+	pending := map[string]bool{"/nexus/initial": true, "/nexus/+": true, "/mqtt_backend/#": true}
 	if probe == "/outside" {
 		pending = map[string]bool{"/nexus/initial": true, "/#": true}
 	} else if probe == "/nexus/initial" {
@@ -200,8 +200,7 @@ func checkSession(conn net.Conn, manual, drop <-chan struct{}, probe string) err
 				message := packets.NewControlPacket(packets.Publish).(*packets.PublishPacket)
 				message.TopicName, message.Payload = probe, []byte("probe "+probe)
 				err = message.Write(conn)
-				// Adding a template must retain this connection, skip the duplicate
-				// /nexus/initial and leave the manual /# disabled.
+				// Only quick/+ should be enabled, once, on the same connection.
 				if probe == "/nexus/initial" {
 					pending["quick/+"] = true
 					probe = "quick/sample"
@@ -215,6 +214,13 @@ func checkSession(conn net.Conn, manual, drop <-chan struct{}, probe string) err
 					}
 				}
 			}
+		case *packets.UnsubscribePacket:
+			if probe != "quick/sample" || len(pending) != 0 || len(p.Topics) != 1 || p.Topics[0] != "quick/+" {
+				return fmt.Errorf("unexpected unsubscribe %v", p.Topics)
+			}
+			_, err = conn.Write([]byte{0xb0, 2, byte(p.MessageID >> 8), byte(p.MessageID)})
+			pending = map[string]bool{"/nexus/+": true, "/mqtt_backend/#": true}
+			probe = "/mqtt_backend/status"
 		case *packets.PublishPacket:
 			if probe != "" || len(pending) != 0 || published || p.TopicName != "/nexus/smoke" || p.Qos != 0 || string(p.Payload) != "烟雾测试" {
 				return fmt.Errorf("unexpected publish packet %v", p)

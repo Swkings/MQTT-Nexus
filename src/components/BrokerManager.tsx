@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Check, FileJson, Pencil, Plug, Plus, SearchX, Server, Trash2 } from 'lucide-react';
 import { isSidebarBroker, matchesBroker } from '../lib/brokers';
 import { brokerUrl } from '../lib/config';
+import { brokerTopics } from '../lib/topics';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
 import { SearchField } from './SearchField';
@@ -109,13 +110,14 @@ export function BrokerManager({
                     </th>
                     <th>Broker</th>
                     <th className="hidden w-[33%] @2xl:table-cell">Address</th>
-                    <th className="hidden w-28 text-center @4xl:table-cell">Subscriptions</th>
+                    <th className="hidden w-28 text-center @4xl:table-cell">Topics</th>
                     <th className="w-[110px] pr-4 text-right @lg:w-[174px]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {results.map(item => {
                     const url = brokerUrl(item);
+                    const topics = brokerTopics(item);
                     const current = item.id === active?.id;
                     const open = current ? 'Open' : 'Connect';
                     return (
@@ -140,7 +142,8 @@ export function BrokerManager({
                           </div>
                         </td>
                         <td className="hidden truncate pr-2 font-mono text-xs text-(--text-secondary) @2xl:table-cell" title={url}>{url}</td>
-                        <td className="hidden text-center tabular-nums text-(--text-secondary) @4xl:table-cell">{item.subscriptions?.length ?? 0}</td>
+                        <td className="hidden text-center tabular-nums text-(--text-secondary) @4xl:table-cell"
+                          title={topics.join('\n')}>{topics.length}</td>
                         <td>
                           <div className="flex items-center justify-end gap-0.5 pr-1.5 @lg:pr-3">
                             <button className="nx-icon text-(--accent) @lg:mr-1 @lg:w-auto @lg:gap-1.5 @lg:px-2 @lg:text-xs"

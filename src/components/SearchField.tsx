@@ -16,6 +16,7 @@ export function SearchField({ label, value, onChange, autoFocus = false }: Searc
       <input
         type="search"
         autoFocus={autoFocus}
+        data-initial-focus={autoFocus || undefined}
         ref={input}
         className="nx-input h-[34px] w-full px-8"
         aria-label={label}

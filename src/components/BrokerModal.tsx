@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { Library, Server } from 'lucide-react';
+import { Library, List, Pencil, Server, X } from 'lucide-react';
 import type { BrokerConfig, SavedHost, SavedCredential, SavedTopicTemplate } from '../types';
 import { cn } from '../lib/utils';
 import { desktop } from '../lib/desktop';
+import { isValidTopicFilter, requiresManualSubscription } from '../lib/topics';
 import {
-  brokerDraft, changeProtocol, formatFilters, parseBroker, parseLibraryItem, protocols,
+  addBrokerTopics, brokerDraft, changeProtocol, formatFilters, parseBroker, parseFilters, protocols,
   type BrokerDraft, type LibraryItem, type LibraryKind, type Protocol,
 } from '../lib/brokerForm';
 import { FormDialog } from './FormDialog';
-import { fieldClass, labelClass, LibraryList, PasswordField, TopicFilters } from './LibraryFields';
-import { TemplateSelect, TopicTemplates } from './TopicTemplates';
+import { fieldClass, labelClass, PasswordField, TopicFilters } from './LibraryFields';
+import { LibraryPicker } from './LibraryPicker';
 
 interface BrokerModalProps {
   isOpen: boolean;
@@ -36,15 +37,14 @@ function BrokerEditor(props: BrokerModalProps) {
   const [draft, setDraft] = useState(() => brokerDraft(initialData, !!desktop));
   const [error, setError] = useState('');
   const [picker, setPicker] = useState<LibraryKind | null>(null);
-  const [appliedId, setAppliedId] = useState('');
-  const applied = savedTopicTemplates.find(item => item.id === appliedId);
-  const selected = applied ?? savedTopicTemplates.find(item => formatFilters(item.topics) === draft.topics);
+  const [editText, setEditText] = useState(!draft.topics);
+  const filters = parseFilters(draft.topics);
   const isWebSocket = draft.protocol.startsWith('ws');
 
   const library = {
     hosts: { label: 'Hosts', items: savedHosts, remove: props.onDeleteHost },
     credentials: { label: 'Credentials', items: savedCredentials, remove: props.onDeleteCredential },
-    topics: { label: savedTopicTemplates.length ? 'Templates' : 'New template', items: savedTopicTemplates },
+    topics: { label: 'Topics', items: savedTopicTemplates, remove: props.onDeleteTopicTemplate },
   };
 
   function update(changes: Partial<BrokerDraft>) {
@@ -54,20 +54,16 @@ function BrokerEditor(props: BrokerModalProps) {
 
   function applyItem(item: LibraryItem) {
     if ('host' in item) update({ host: item.host });
-    else if (!('topics' in item)) update({ username: item.username ?? '', password: item.password ?? '' });
-    setPicker(null);
+    else if ('topics' in item) {
+      update(addBrokerTopics(draft, item.topics));
+      setEditText(false);
+    } else update({ username: item.username ?? '', password: item.password ?? '' });
   }
 
   function saveItem(item: LibraryItem) {
     if ('host' in item) props.onSaveHost(item);
-    else if (!('topics' in item)) props.onSaveCredential(item);
-    setPicker(null);
-  }
-
-  function fillFilters(topics: string, id: string) {
-    update({ topics });
-    setAppliedId(id);
-    requestAnimationFrame(() => document.getElementById('broker-topics')?.focus());
+    else if ('topics' in item) props.onSaveTopicTemplate(item);
+    else props.onSaveCredential(item);
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -75,7 +71,9 @@ function BrokerEditor(props: BrokerModalProps) {
     const result = parseBroker(draft);
     if ('error' in result) {
       setError(result.error);
-      event.currentTarget.querySelector<HTMLElement>(`[name="${result.field}"]`)?.focus();
+      if (result.field === 'topics') setEditText(true);
+      const form = event.currentTarget;
+      requestAnimationFrame(() => form.querySelector<HTMLElement>(`[name="${result.field}"]`)?.focus());
       return;
     }
     onSave(initialData ? { id: initialData.id, ...result.value } : result.value);
@@ -89,11 +87,11 @@ function BrokerEditor(props: BrokerModalProps) {
         type="button"
         onClick={() => setPicker(kind)}
         aria-haspopup="dialog"
-        aria-label={kind === 'topics' ? 'Topic templates' : undefined}
+        aria-label={label}
         className="-my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-(--accent) hover:bg-(--accent-soft)"
       >
         <Library className="size-3.5" />
-        {label} {kind !== 'topics' && <span className="nx-count">{items.length}</span>}
+        {label} <span className="nx-count">{items.length}</span>
       </button>
     );
   }
@@ -213,24 +211,24 @@ function BrokerEditor(props: BrokerModalProps) {
             </section>
 
             <section className="border-t pt-4">
-              <TopicFilters
-                id="broker-topics"
-                label="Default topic subscriptions"
-                action={
-                  <div className="flex min-w-0 max-w-full items-center gap-1">
-                    {savedTopicTemplates.length > 0 && (
-                      <div className="min-w-0 max-w-48">
-                        <TemplateSelect templates={savedTopicTemplates} value={selected?.id ?? ''}
-                          onSelect={item => fillFilters(formatFilters(item.topics), item.id)} />
-                      </div>
-                    )}
-                    {libraryButton('topics')}
-                  </div>
-                }
-                template={applied?.alias}
-                value={draft.topics}
-                onChange={topics => { update({ topics }); setAppliedId(''); }}
-              />
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                <h3 className="mr-auto text-[13px] font-semibold">Broker topics <span className="nx-count">{filters.length}</span></h3>
+                {filters.length > 0 && (
+                  <button type="button" className="nx-icon -my-1 h-7 w-auto gap-1 px-1 text-xs hover:text-(--accent)"
+                    title={editText ? 'Show list' : 'Edit as text'} onClick={() => setEditText(!editText)}>
+                    {editText ? <List size={14} /> : <Pencil size={13} />}
+                    <span className="max-sm:sr-only">{editText ? 'Show list' : 'Edit as text'}</span>
+                  </button>
+                )}
+                {libraryButton('topics')}
+              </div>
+              {editText || !filters.length ? (
+                <TopicFilters id="broker-topics" value={draft.topics}
+                  onChange={topics => { setEditText(true); update({ topics }); }}
+                  hint="Typed topics default to Auto. Choose Show list to change this." />
+              ) : (
+                <BrokerTopicList filters={filters} inactiveTopics={draft.inactiveTopics} update={update} />
+              )}
             </section>
           </div>
 
@@ -242,17 +240,10 @@ function BrokerEditor(props: BrokerModalProps) {
         </form>
       </FormDialog>
 
-      {picker === 'topics' ? (
-        <TopicTemplates
-          target={{ draft: draft.topics, selectedId: selected?.id, onUse: fillFilters }}
-          templates={savedTopicTemplates}
-          onSave={props.onSaveTopicTemplate}
-          onDelete={props.onDeleteTopicTemplate}
-          onClose={() => setPicker(null)}
-        />
-      ) : picker && (
+      {picker && (
         <LibraryPicker
           kind={picker}
+          topicListId="broker-topic-list"
           draft={draft}
           items={library[picker].items}
           onSelect={applyItem}
@@ -265,52 +256,50 @@ function BrokerEditor(props: BrokerModalProps) {
   );
 }
 
-interface LibraryPickerProps {
-  kind: Exclude<LibraryKind, 'topics'>;
-  draft: BrokerDraft;
-  items: LibraryItem[];
-  onSelect: (item: LibraryItem) => void;
-  onSave: (item: LibraryItem) => void;
-  onDelete: (id: string) => void;
-  onClose: () => void;
+interface BrokerTopicListProps {
+  filters: string[];
+  inactiveTopics: string[];
+  update: (changes: Partial<BrokerDraft>) => void;
 }
 
-function LibraryPicker({ kind, draft, items, onSelect, onSave, onDelete, onClose }: LibraryPickerProps) {
-  const [alias, setAlias] = useState('');
-  const [error, setError] = useState('');
-  const label = kind === 'hosts' ? 'host' : 'credentials';
-  const title = kind === 'hosts' ? 'Saved hosts' : 'Saved credentials';
+function BrokerTopicList({ filters, inactiveTopics, update }: BrokerTopicListProps) {
+  const inactive = new Set(inactiveTopics);
 
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const result = parseLibraryItem(kind, { ...draft, alias }, items);
-    if ('error' in result) setError(result.error);
-    else onSave(result.value);
+  function remove(topic: string) {
+    update({
+      topics: formatFilters(filters.filter(value => value !== topic)),
+      inactiveTopics: inactiveTopics.filter(value => value !== topic),
+    });
+  }
+
+  function setAutomatic(topic: string, enabled: boolean) {
+    update({ inactiveTopics: enabled ? inactiveTopics.filter(value => value !== topic) : [...inactiveTopics, topic] });
   }
 
   return (
-    <FormDialog title={title} icon={Library} onClose={onClose} className="max-w-md">
-      <div className="min-h-0 overflow-y-auto">
-        <div className="max-h-[40dvh] overflow-y-auto px-3 py-1">
-          <LibraryList items={items} onSelect={onSelect} onDelete={onDelete} action="Use" />
-        </div>
-        <form onSubmit={save} className="space-y-2 border-t border-(--border-primary) p-4">
-          <label className={labelClass} htmlFor="library-alias">Save current {label} as</label>
-          <div className="flex items-center gap-2">
-            <input
-              id="library-alias"
-              data-initial-focus
-              className="nx-input min-w-0 flex-1"
-              value={alias}
-              onChange={event => { setAlias(event.target.value); setError(''); }}
-              autoComplete="off"
-              placeholder="Name"
-            />
-            <button type="submit" className="nx-primary" disabled={!alias.trim()}>Save</button>
-          </div>
-          {error && <p role="alert" className="text-xs text-(--danger)">{error}</p>}
-        </form>
-      </div>
-    </FormDialog>
+    <>
+      <ul id="broker-topic-list" aria-label="Broker topics" className="max-h-40 divide-y overflow-y-auto rounded-lg border bg-(--input)">
+        {filters.map(topic => (
+          <li key={topic} data-topic={topic} className="flex items-center gap-2 py-0.5 pr-1 pl-3 text-xs">
+            <code className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">{topic}</code>
+            {!isValidTopicFilter(topic) ? <span className="text-(--danger)">Invalid</span>
+              : requiresManualSubscription(topic) ? <span className="nx-count text-(--warning)">Manual</span> : (
+                <label className="flex cursor-pointer items-center gap-1.5 text-(--text-secondary)">
+                  <input type="checkbox" className="accent-(--action)" aria-label={`Subscribe to ${topic} on connect`}
+                    checked={!inactive.has(topic)} onChange={event => setAutomatic(topic, event.target.checked)} />
+                  Auto
+                </label>
+              )}
+            <button type="button" className="nx-icon size-7 hover:text-(--danger)"
+              aria-label={`Remove ${topic} from broker`} title="Remove from broker" onClick={() => remove(topic)}>
+              <X size={14} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-xs leading-5 text-(--text-secondary)">
+        Check Auto to subscribe on connect. Other topics stay available in Subscriptions.
+      </p>
+    </>
   );
 }

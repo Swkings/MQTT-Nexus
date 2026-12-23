@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Check, ChevronDown, ChevronRight, Layers, LoaderCircle, Plus, Star } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Library, LoaderCircle, Plus, Star } from 'lucide-react';
 import type { BrokerSession } from '../hooks/useBrokerSession';
-import { isValidTopicFilter, requiresManualSubscription } from '../lib/topics';
+import { brokerTopics, isValidTopicFilter, requiresManualSubscription } from '../lib/topics';
 import { cn } from '../lib/utils';
 
 type SubscriptionProps = Pick<BrokerSession, 'active' | 'subscriptions' | 'pending' | 'connected'
@@ -12,10 +12,11 @@ const minHeight = 20;
 const maxHeight = 50;
 const defaultHeight = 42;
 
-export function SubscriptionPanel({ onTemplates, ...props }: SubscriptionProps & { onTemplates: () => void }) {
+export function SubscriptionPanel({ onTopics, ...props }: SubscriptionProps & { onTopics: () => void }) {
   const [height, setHeight] = useState(defaultHeight);
   const [collapsed, setCollapsed] = useState(false);
   const drag = useRef<{ startY: number; height: number; available: number } | null>(null);
+  const filters = [...new Set([...brokerTopics(props.active), ...props.subscriptions, ...(props.active?.favoriteTopics ?? [])])];
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   const action = collapsed ? 'Expand subscriptions' : 'Collapse subscriptions';
 
@@ -77,34 +78,35 @@ export function SubscriptionPanel({ onTemplates, ...props }: SubscriptionProps &
           >
             <Chevron size={15} className="shrink-0 text-(--text-secondary)" />
             Subscriptions
-            <span className="nx-count" title="Active subscriptions">{props.subscriptions.length}</span>
+            <span className="nx-count" title="Active subscriptions / available topics">
+              {props.subscriptions.length}{filters.length > props.subscriptions.length && `/${filters.length}`}
+            </span>
           </button>
         </h2>
         {!collapsed && (
           <button
             type="button"
             className="nx-icon w-auto gap-1 px-1.5 text-xs text-(--accent)"
-            onClick={onTemplates}
-            title="Add subscriptions from a template or save current filters"
+            onClick={onTopics}
+            title="Choose saved topics for this broker"
             aria-haspopup="dialog"
           >
-            <Layers size={14} /> Templates
+            <Library size={14} /> Topics
           </button>
         )}
       </header>
       <div id="subscription-controls" className={cn('min-h-0 flex-1 flex-col overflow-y-auto', collapsed ? 'hidden' : 'flex')}>
-        <SubscriptionControls key={props.active?.id} {...props} />
+        <SubscriptionControls key={props.active?.id} {...props} filters={filters} />
       </div>
     </section>
   );
 }
 
 function SubscriptionControls({
-  active, subscriptions, pending, connected, toggleSubscription, favorite, messageLimit, setMessageLimit,
-}: SubscriptionProps) {
+  active, subscriptions, pending, connected, toggleSubscription, favorite, messageLimit, setMessageLimit, filters,
+}: SubscriptionProps & { filters: string[] }) {
   const [topic, setTopic] = useState('');
   const favorites = active?.favoriteTopics ?? [];
-  const filters = [...new Set([...(active?.subscriptions ?? []), ...subscriptions, ...favorites])];
   const hasManual = filters.some(requiresManualSubscription);
   const valid = isValidTopicFilter(topic);
   const subscribed = subscriptions.includes(topic);
@@ -161,7 +163,7 @@ function SubscriptionControls({
           const action = enabled ? 'Unsubscribe from' : 'Subscribe to';
           const starLabel = saved ? 'Remove from favorites' : 'Add to favorites';
           return (
-            <li key={filter} className={cn('group flex items-center gap-1 rounded-md hover:bg-(--bg-tertiary)',
+            <li key={filter} data-topic={filter} className={cn('group flex items-center gap-1 rounded-md hover:bg-(--bg-tertiary)',
               enabled && 'text-(--accent)')}>
               <button
                 className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-2 text-left font-mono text-xs disabled:cursor-default"
@@ -169,7 +171,8 @@ function SubscriptionControls({
                 onClick={() => void toggleSubscription(filter)}
                 aria-pressed={enabled}
                 aria-label={`${action} ${filter}`}
-                title={invalid ? 'Edit this invalid filter in the broker settings.' : `${action} ${filter}`}
+                title={invalid ? 'Edit this invalid filter in the broker settings.'
+                  : connected ? `${action} ${filter}` : `Connect to subscribe to ${filter}`}
                 disabled={!connected || busy || invalid}
               >
                 {busy ? <LoaderCircle size={14} className="shrink-0 animate-spin" /> : (

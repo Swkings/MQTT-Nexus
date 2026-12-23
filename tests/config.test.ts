@@ -37,6 +37,37 @@ test('local and backup parsing preserve sidebar choices without adding a field t
   }
 });
 
+test('configured topics keep their order separately from subscriptions and favorites', () => {
+  const topics = ['room/+', '/#', 'room/+', '/mqtt_backend/#', '#'];
+  const brokers = [broker, { ...broker, id: 'configured', topics }, { ...broker, id: 'empty', topics: [] }];
+  const data = { ...backup.data, brokers };
+  const local = parseBrokers(brokers, [], () => assert.fail('unexpected recovery'));
+  const imported = parseBackup(JSON.parse(JSON.stringify({ ...backup, data }))).brokers;
+  for (const [legacy, configured, empty] of [local, imported]) {
+    assert.equal(Object.hasOwn(legacy, 'topics'), false);
+    assert.deepEqual(configured.topics, ['room/+', '/#', '/mqtt_backend/#', '#']);
+    assert.deepEqual(configured.subscriptions, []);
+    assert.deepEqual(configured.favoriteTopics, broker.favoriteTopics);
+    assert.deepEqual(empty.topics, []);
+  }
+});
+
+test('local recovery preserves editable topic strings while backup import rejects invalid topics', () => {
+  for (const [topics, expected, incomplete] of [
+    [null, [], true],
+    ['room/+', [], true],
+    [['bad/#/level'], ['bad/#/level'], false],
+    [['room/+', 2], ['room/+'], true],
+  ] as const) {
+    const brokers = [{ ...broker, topics }];
+    let recovered = false;
+    const [local] = parseBrokers(brokers, [], () => { recovered = true; });
+    assert.deepEqual(local.topics, expected);
+    assert.equal(recovered, incomplete);
+    assert.throws(() => parseBackup({ ...backup, data: { ...backup.data, brokers } }));
+  }
+});
+
 test('an invalid sidebar choice defaults to visible locally and prevents backup import', () => {
   for (const showInSidebar of ['false', 0, null]) {
     const brokers = [{ ...broker, showInSidebar }];

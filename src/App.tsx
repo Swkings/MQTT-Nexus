@@ -10,7 +10,9 @@ import { BrokerManager } from './components/BrokerManager';
 import { BrokerConfiguration } from './components/BrokerConfiguration';
 import { BrokerModal } from './components/BrokerModal';
 import { LibraryManager } from './components/LibraryManager';
-import { TopicTemplates } from './components/TopicTemplates';
+import { LibraryPicker } from './components/LibraryPicker';
+import { formatFilters } from './lib/brokerForm';
+import { brokerTopics } from './lib/topics';
 import { Workspace } from './components/Workspace';
 import { Welcome } from './components/Welcome';
 import { Toolbar, type View } from './components/Toolbar';
@@ -23,7 +25,7 @@ import { setSidebarVisibility } from './lib/brokers';
 import { cn } from './lib/utils';
 import type { BrokerConfig, SavedTopicTemplate } from './types';
 
-type Modal = { kind: 'broker'; broker?: BrokerConfig } | { kind: 'library' | 'configuration' | 'templates' };
+type Modal = { kind: 'broker'; broker?: BrokerConfig } | { kind: 'library' | 'configuration' | 'topics' };
 
 export default function App() {
   const [notice, notify] = useState<Notice | null>(null);
@@ -112,7 +114,7 @@ export default function App() {
               onManage={() => showPage('brokers')}
               onEdit={editBroker}
               onDelete={deleteBroker}
-              onTemplates={() => setModal({ kind: 'templates' })}
+              onTopics={() => setModal({ kind: 'topics' })}
               onOpenLibrary={() => setModal({ kind: 'library' })}
               onExportConfig={config.exportConfig}
               onImportConfig={file => config.importConfig(file, () => {
@@ -172,14 +174,24 @@ export default function App() {
           }}
         />
       )}
-      {modal?.kind === 'templates' && session.active && (
-        <TopicTemplates
-          target={{ session }}
-          templates={config.savedTopicTemplates}
-          onSave={saveTemplate}
+      {modal?.kind === 'topics' && session.active && (
+        <LibraryPicker
+          kind="topics"
+          topicListId="subscription-controls"
+          items={config.savedTopicTemplates}
+          draft={{ topics: formatFilters(brokerTopics(session.active)) }}
+          onSelect={item => {
+            if ('topics' in item) session.addTopics(item.topics);
+          }}
+          onSave={item => { if ('topics' in item) saveTemplate(item); }}
           onDelete={deleteTemplate}
           onClose={() => setModal(null)}
-        />
+        >
+          <p className="px-4 py-2 text-xs leading-5 text-(--text-secondary)">
+            Add topics to <strong className="wrap-anywhere text-(--text-primary)">{session.active.name}</strong>.
+            {' '}Check them in Subscriptions to start receiving messages.
+          </p>
+        </LibraryPicker>
       )}
       <BrokerModal
         isOpen={modal?.kind === 'broker'}

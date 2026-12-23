@@ -1,15 +1,29 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { brokerDraft, changeProtocol, formatFilters, parseBroker, parseHost, parseLibraryItem } from '../src/lib/brokerForm';
+import { addBrokerTopics, brokerDraft, changeProtocol, parseBroker, parseHost, parseLibraryItem } from '../src/lib/brokerForm';
 import { subscriptionPlan } from '../src/lib/topics';
 
-test('a template replaces an existing wildcard and retains exact topic names', () => {
-  const topics = ['/room/+/temp', 'alarm/#', 'plant/zone,1', '/a\\b'];
-  const draft = { ...brokerDraft(null, true), name: 'Local', topics: '/#' };
-  const saved = parseBroker({ ...draft, topics: formatFilters(topics) });
+test('library choices append to the broker without silently enabling or replacing subscriptions', () => {
+  const picked = ['/mqtt_backend/#', 'plant/zone,1', '/a\\b', ' room ', '/#', 'alarms/#'];
+  const draft = { ...brokerDraft(null, true), name: 'Local', topics: '/#\nalarms/#' };
+  const added = { ...draft, ...addBrokerTopics(draft, [...picked, ...picked]) };
+  const saved = parseBroker(added);
   assert.ok('value' in saved);
-  assert.deepEqual(saved.value.subscriptions, topics);
-  assert.deepEqual(subscriptionPlan(saved.value.subscriptions).automatic, topics);
+  assert.deepEqual(saved.value.topics, ['/#', 'alarms/#', ...picked.slice(0, 4)]);
+  assert.deepEqual(saved.value.subscriptions, ['/#', 'alarms/#']);
+  assert.deepEqual(subscriptionPlan(saved.value.subscriptions).automatic, ['alarms/#']);
+  const reopened = brokerDraft({ id: 'test', ...saved.value }, true);
+  assert.deepEqual(addBrokerTopics(reopened, picked), { topics: added.topics, inactiveTopics: added.inactiveTopics });
+  const enabled = parseBroker({ ...reopened, inactiveTopics: reopened.inactiveTopics.slice(1) });
+  assert.ok('value' in enabled);
+  assert.deepEqual(enabled.value.subscriptions, ['/#', 'alarms/#', '/mqtt_backend/#']);
+});
+
+test('topics saved without a separate name retain the entered filter', () => {
+  const item = parseLibraryItem('topics', { alias: '', topics: '/mqtt_backend/#' }, []);
+  assert.ok('value' in item && 'topics' in item.value);
+  assert.equal(item.value.alias, '/mqtt_backend/#');
+  assert.deepEqual(item.value.topics, ['/mqtt_backend/#']);
 });
 
 test('new brokers have usable defaults for the runtime and protocol', () => {
@@ -33,7 +47,7 @@ test('editing preserves custom endpoints and clears stale legacy URLs', () => {
   assert.deepEqual(result.value, {
     name: 'Edge', clientId: 'client', protocol: 'wss', host: 'new', port: 4567,
     path: '/bridge?x=1', url: undefined, username: ' user ', password: ' secret ',
-    subscriptions: ['factory/+/temperature', 'alerts/#'],
+    topics: ['factory/+/temperature', 'alerts/#'], subscriptions: ['factory/+/temperature', 'alerts/#'],
   });
 });
 

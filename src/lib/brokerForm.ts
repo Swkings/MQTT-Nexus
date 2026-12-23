@@ -1,5 +1,5 @@
 import { MQTTClientPrefix } from '../etc/config';
-import { isValidTopicFilter } from './topics';
+import { brokerTopics, isValidTopicFilter } from './topics';
 import type { BrokerConfig, SavedCredential, SavedHost, SavedTopicTemplate } from '../types';
 
 export const protocols = {
@@ -27,6 +27,7 @@ export const createClientId = () => MQTTClientPrefix + Math.random().toString(16
 export function brokerDraft(broker: BrokerConfig | null | undefined, desktop: boolean) {
   const protocol = (broker?.protocol || (desktop ? 'mqtt' : 'ws')) as Protocol;
   const defaults = protocols[protocol];
+  const subscriptions = new Set(broker?.subscriptions);
   return {
     name: broker?.name ?? '',
     protocol,
@@ -36,11 +37,22 @@ export function brokerDraft(broker: BrokerConfig | null | undefined, desktop: bo
     clientId: broker?.clientId || createClientId(),
     username: broker?.username ?? '',
     password: broker?.password ?? '',
-    topics: formatFilters(broker?.subscriptions ?? []),
+    topics: formatFilters(brokerTopics(broker)),
+    inactiveTopics: (broker?.topics ?? []).filter(topic => !subscriptions.has(topic)),
   };
 }
 
 export type BrokerDraft = ReturnType<typeof brokerDraft>;
+
+export function addBrokerTopics(draft: BrokerDraft, filters: string[]) {
+  const current = new Set(parseFilters(draft.topics));
+  const inactiveTopics = new Set(draft.inactiveTopics);
+  for (const topic of filters) {
+    if (!current.has(topic)) inactiveTopics.add(topic);
+    current.add(topic);
+  }
+  return { topics: formatFilters([...current]), inactiveTopics: [...inactiveTopics] };
+}
 
 export function changeProtocol(draft: BrokerDraft, protocol: Protocol): BrokerDraft {
   const current = protocols[draft.protocol];
@@ -106,8 +118,9 @@ export function parseBroker(draft: BrokerDraft): Result<Omit<BrokerConfig, 'id'>
   }
   const path = draft.protocol.startsWith('ws') ? draft.path.trim() : '/';
   if (path.includes('#')) return { field: 'path', error: 'Remove the URL fragment from the path.' };
-  const subscriptions = parseFilters(draft.topics);
-  if (!subscriptions.every(isValidTopicFilter)) return { field: 'topics', error: filterError };
+  const topics = parseFilters(draft.topics);
+  if (!topics.every(isValidTopicFilter)) return { field: 'topics', error: filterError };
+  const inactive = new Set(draft.inactiveTopics);
 
   return {
     value: {
@@ -119,7 +132,8 @@ export function parseBroker(draft: BrokerDraft): Result<Omit<BrokerConfig, 'id'>
       clientId: draft.clientId.trim() || createClientId(),
       username: draft.username || undefined,
       password: draft.password || undefined,
-      subscriptions,
+      topics,
+      subscriptions: topics.filter(topic => !inactive.has(topic)),
       url: undefined, // An edited legacy URL must not override the new endpoint.
     },
   };
@@ -130,7 +144,9 @@ export function parseLibraryItem(
   draft: LibraryDraft,
   items: LibraryItem[],
 ): Result<LibraryItem> {
-  const alias = draft.alias.trim();
+  const topics = kind === 'topics' ? parseFilters(draft.topics ?? '') : [];
+  if (kind === 'topics' && !topics.length) return { field: 'topics', error: 'Enter at least one topic filter.' };
+  const alias = draft.alias.trim() || topics[0];
   if (!alias) return { field: 'alias', error: 'Enter a name for this library item.' };
   if (items.some(item => item.id !== draft.id && item.alias.toLowerCase() === alias.toLowerCase())) {
     return { field: 'alias', error: 'This name is already in use. Choose a different name.' };
@@ -149,8 +165,6 @@ export function parseLibraryItem(
     return { value: { id, alias, username, password } };
   }
 
-  const topics = parseFilters(draft.topics ?? '');
-  if (!topics.length) return { field: 'topics', error: 'Enter at least one topic filter.' };
   if (!topics.every(isValidTopicFilter)) return { field: 'topics', error: filterError };
   return { value: { id, alias, topics } };
 }

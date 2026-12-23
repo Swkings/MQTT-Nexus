@@ -19,7 +19,7 @@ interface BrokerSidebarProps {
   onManage: () => void;
   onEdit: (broker: BrokerConfig) => void;
   onDelete: (broker: BrokerConfig) => void;
-  onTemplates: () => void;
+  onTopics: () => void;
   onOpenLibrary: () => void;
   onExportConfig: () => void;
   onImportConfig: (file: File) => Promise<void>;
@@ -27,7 +27,7 @@ interface BrokerSidebarProps {
 }
 
 export function BrokerSidebar({
-  brokers, session, onSelect, onAdd, onManage, onEdit, onDelete, onTemplates, onOpenLibrary, onExportConfig, onImportConfig, notify,
+  brokers, session, onSelect, onAdd, onManage, onEdit, onDelete, onTopics, onOpenLibrary, onExportConfig, onImportConfig, notify,
 }: BrokerSidebarProps) {
   const [search, setSearch] = useState('');
   const [storageOpen, setStorageOpen] = useState(false);
@@ -112,7 +112,7 @@ export function BrokerSidebar({
           })}
         </ul>
       </section>
-      {active && <SubscriptionPanel {...session} onTemplates={onTemplates} />}
+      {active && <SubscriptionPanel {...session} onTopics={onTopics} />}
       <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-1 border-t px-2 py-2.5">
         <button className="nx-icon mr-auto w-auto gap-1.5 px-1.5" onClick={onOpenLibrary} title="Manage saved libraries">
           <Library size={16} /> Library

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { brokerUrl } from '../lib/config';
-import { isValidPublishTopic, matchesTopicFilter, requiresManualSubscription, subscriptionPlan, templatePlan } from '../lib/topics';
+import { brokerSessionChanges } from '../lib/brokerConfig';
+import { brokerTopics, isValidPublishTopic, isValidTopicFilter, matchesTopicFilter, requiresManualSubscription, subscriptionPlan } from '../lib/topics';
 import type { BrokerConfig } from '../types';
 import type { Notify } from './useConfig';
 import { useMqtt } from './useMqtt';
@@ -56,11 +57,9 @@ export function useBrokerSession(
     if ('id' in data) {
       setBrokers(prev => prev.map(broker => broker.id === data.id ? { ...broker, ...data } : broker));
       if (active && active.id === data.id) {
-        const before = active.subscriptions ?? [];
-        const after = data.subscriptions ?? [];
-        const sameEndpoint = brokerUrl(active) === brokerUrl(data);
-        const changed = before.length !== after.length || before.some((filter, i) => filter !== after[i]);
-        if (sameEndpoint && (changed || subscriptions.some(requiresManualSubscription))) {
+        const { sameEndpoint, subscriptionsChanged, reconnect } = brokerSessionChanges(active, data);
+        if (!reconnect) return;
+        if (sameEndpoint && (subscriptionsChanged || subscriptions.some(requiresManualSubscription))) {
           // Only reset the live view. Keep disk history and the publish draft.
           session.current++;
           mqtt.disconnect();
@@ -124,25 +123,14 @@ export function useBrokerSession(
     }
   }, [subscribe, notify]);
 
-  function applyTemplate(filters: string[], mode: 'add' | 'replace', enabled: string[]) {
-    if (!active || pending.length) return;
-    const plan = templatePlan(filters, active.subscriptions ?? [], subscriptions, mode, enabled);
-    if (!plan.valid) return;
-    if (mode === 'replace') {
-      saveBroker({ ...active, subscriptions: plan.next });
-    } else {
-      if (plan.added.length) {
-        setBrokers(prev => prev.map(broker => broker.id === active.id
-          ? { ...broker, subscriptions: plan.next } : broker));
-      }
-      if (connected && plan.subscribe.length) subscribeSaved(plan.subscribe);
-    }
-    const manual = plan.manual.filter(topic => mode === 'replace' || (!enabled.includes(topic) && !subscriptions.includes(topic)));
-    const count = plan.subscribe.length;
-    const message = !live ? 'Filters saved for the next connection.'
-      : mode === 'replace' ? 'Filters replaced. Reconnecting…'
-      : count ? `Subscribing to ${count} filter${count === 1 ? '' : 's'}…` : 'Filters saved.';
-    notify({ type: 'success', message: manual.length ? `${message} Enable ${manual.join(', ')} manually.` : message });
+  function addTopics(filters: string[]) {
+    if (!activeId || !filters.length || !filters.every(isValidTopicFilter)) return;
+    setBrokers(prev => prev.map(broker => {
+      if (broker.id !== activeId) return broker;
+      const topics = new Set(brokerTopics(broker));
+      for (const topic of filters) topics.add(topic);
+      return topics.size === broker.topics?.length ? broker : { ...broker, topics: [...topics] };
+    }));
   }
 
   // Restore once per acknowledged connection, never in response to edits to the saved list.
@@ -181,7 +169,7 @@ export function useBrokerSession(
 
   return {
     ...mqtt, active, live, connected, select, reset, saveBroker, deleteBroker, favorite,
-    pending, toggleSubscription, applyTemplate, workspaceKey, publishMessage,
+    pending, toggleSubscription, addTopics, workspaceKey, publishMessage,
   };
 }
 

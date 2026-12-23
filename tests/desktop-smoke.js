@@ -34,37 +34,65 @@
     await waitFor('[aria-label="Maximise window"]');
     if (await Window.IsMaximised()) throw new Error('Window did not restore');
   }
-  async function checkNarrow() {
-    await waitFor('[aria-label="Unsubscribe from /nexus/+"]');
-    await waitFor('[aria-label="Unsubscribe from other/#"]');
-    if (get('[aria-label="Unsubscribe from /#"], [aria-label="Unsubscribe from #"]')) {
-      throw new Error('Unexpected wildcard subscription after applying the template');
+  function checkRows(expected) {
+    const rows = [...document.querySelectorAll('#broker-topic-list code')].map(row => row.textContent);
+    if (JSON.stringify(rows) !== JSON.stringify(expected)) throw new Error('Unexpected broker topics ' + JSON.stringify(rows));
+  }
+  async function pick(name, search = '') {
+    await waitFor('dialog:has(#library-alias)');
+    if (search) {
+      await input('[aria-label="Search saved topics"]', search);
+      await waitFor('dialog:has(#library-alias):not(:has([aria-label="Use Twin"]))');
     }
+    await click('dialog [aria-label="Use ' + name + '"]:enabled');
+    await waitFor('body:not(:has(#library-alias))');
   }
-  async function checkNewTemplate() {
+  async function checkBrokerTopics() {
     await click('#brokers [aria-label="Add broker"]');
-    await click('[aria-label="Topic templates"]');
-    const topics = '/nexus/initial\nquick/+\n/#';
+    await input('dialog input[name="name"]', 'Topic test');
+    await click('dialog [aria-label="Topics"]');
+    await pick('/mqtt_backend/#');
+    checkRows(['/mqtt_backend/#']);
+    await waitFor('#broker-topic-list [aria-label="Subscribe to /mqtt_backend/# on connect"]:not(:checked)');
+    await click('dialog [aria-label="Topics"]');
+    await pick('other/# from Narrow');
+    await click('dialog [aria-label="Topics"]');
+    await pick('Narrow');
+    checkRows(['/mqtt_backend/#', 'other/#', '/nexus/+']);
+    await click('[aria-label="Remove other/# from broker"]');
+    await click('#broker-topic-list [aria-label="Subscribe to /nexus/+ on connect"]');
+    await click('dialog button[type="submit"]', 'Add Broker');
+    await click('#brokers [aria-label="Edit Topic test"]');
+    checkRows(['/mqtt_backend/#', '/nexus/+']);
+    await waitFor('#broker-topic-list [aria-label="Subscribe to /nexus/+ on connect"]:checked');
+    await waitFor('#broker-topic-list [aria-label="Subscribe to /mqtt_backend/# on connect"]:not(:checked)');
+    await click('dialog button', 'Edit as text');
+    const current = await waitFor('#broker-topics', '/mqtt_backend/#\n/nexus/+');
+    if (current.value !== '/mqtt_backend/#\n/nexus/+') throw new Error('Incorrect broker topics');
+    await click('dialog [aria-label="Topics"]');
+    await click('dialog details summary', 'Save topics to library');
+    await input('#library-topics', '/nexus/initial\nquick/+\n/#');
     await input('#library-alias', 'Quick');
-    await input('#template-topics', topics);
-    await click('dialog:has(#template-topics) button[type="submit"]:enabled');
-    await waitFor('dialog:has(#template-topics) [role="status"]', 'Quick');
-    await click('dialog footer button:enabled', 'Use in draft');
-    await waitFor('#broker-topics', topics);
-    await chooseTemplate('Twin', '#broker-topics', '/nexus/+\nother/#');
-    await chooseTemplate('Narrow', '#broker-topics', '/nexus/+\nother/#');
-    await click('dialog:has(#broker-topics) [aria-label="Close"]');
+    await click('dialog:has(#library-alias) button[type="submit"]:enabled', 'Save and add');
+    await waitFor('body:not(:has(#library-alias)) #broker-topic-list');
+    checkRows(['/mqtt_backend/#', '/nexus/+', '/nexus/initial', 'quick/+', '/#']);
+    await click('dialog [aria-label="Close"]');
     await click('#brokers [aria-label="Edit Loopback"]');
-    await chooseTemplate('Quick', '#broker-topics', topics);
-    await click('dialog:has(#broker-topics) [aria-label="Close"]');
+    await click('dialog [aria-label="Topics"]');
+    await pick('Quick', 'QUICK/+');
+    checkRows(['/#', '#', '/nexus/initial', 'quick/+']);
+    await click('dialog [aria-label="Close"]');
   }
-  async function chooseTemplate(name, field, expected) {
-    const option = await waitFor('select[aria-label="Choose topic template"] option', name);
-    option.parentElement.value = option.value;
-    option.parentElement.dispatchEvent(new Event('change', { bubbles: true }));
-    const topics = await waitFor(field, expected);
-    if (topics.value !== expected) throw new Error('Incorrect filters from ' + name);
-    if (!option.selected) throw new Error('Template selection changed from ' + name);
+  async function unchecked(topic) {
+    const selector = '#subscription-controls [aria-label="Subscribe to ' + topic + '"][aria-pressed="false"]:enabled';
+    await waitFor(selector);
+    if (document.querySelectorAll(selector).length !== 1) throw new Error('Duplicate ' + topic);
+  }
+  async function checkSelectedTopics() {
+    for (const topic of ['/nexus/initial', '/nexus/+', '/mqtt_backend/#']) {
+      await waitFor('[aria-label="Unsubscribe from ' + topic + '"]');
+    }
+    for (const topic of ['/#', '#', 'quick/+', 'other/#']) await unchecked(topic);
   }
   async function checkSubscriptionPanel() {
     const panel = await waitFor('[aria-label="Subscriptions"]');
@@ -136,7 +164,7 @@
     }
   }
   try {
-    await checkNewTemplate();
+    await checkBrokerTopics();
     await click('[aria-label="Check for updates"]');
     await waitFor('dialog', 'Updates unavailable');
     await click('dialog [aria-label="Close"]');
@@ -155,15 +183,17 @@
     await waitFor('[aria-label="Subscribe to /#"][aria-pressed="false"]:enabled');
     await click('[aria-label="Add to favorites /#"]');
     await waitFor('[aria-label="Remove from favorites /#"]');
-    await click('#brokers button', 'Templates');
-    await chooseTemplate('Root', '#template-topics', '/#');
-    await waitFor('dialog footer button:disabled', 'Add subscriptions');
-    await click('dialog input[type="checkbox"]:not(:checked)');
+    await click('#brokers button', 'Topics');
+    await pick('/#');
+    await unchecked('/#');
+    await click('#brokers button', 'Topics');
+    await pick('/mqtt_backend/#');
+    await unchecked('/mqtt_backend/#');
     // Keep the broker's pre-click assertion independent of WebView timing.
     const ready = new Promise(resolve => Events.Once('smoke:ready', resolve));
     await Events.Emit('smoke:manual');
     await ready;
-    await click('dialog footer button:enabled', 'Add subscriptions');
+    await click('[aria-label="Subscribe to /#"]');
     await waitFor('[aria-label="Unsubscribe from /#"]');
     await waitFor('main article', 'probe /outside');
 
@@ -172,28 +202,34 @@
     await waitFor('[aria-label="Subscribe to /#"][aria-pressed="false"]:enabled');
     await waitFor('[aria-label="Subscribe to #"][aria-pressed="false"]:enabled');
 
-    await click('#brokers button', 'Templates');
-    await chooseTemplate('Quick', '#template-topics', '/nexus/initial\nquick/+\n/#');
-    await click('dialog footer button:enabled', 'Add subscriptions');
+    await unchecked('/mqtt_backend/#');
+    await click('#brokers button', 'Topics');
+    await pick('Quick');
+    await unchecked('quick/+');
+    await unchecked('/#');
+    await waitFor('[aria-label="Unsubscribe from /nexus/initial"]');
+    await click('[aria-label="Subscribe to quick/+"]');
     await waitFor('[aria-label="Unsubscribe from quick/+"]');
     await waitFor('main article', 'probe quick/sample');
-    await waitFor('[aria-label="Unsubscribe from /nexus/initial"]');
-    await waitFor('[aria-label="Subscribe to /#"]');
+    await click('#brokers button', 'Topics');
+    await pick('quick/+ from Quick');
+    await click('[aria-label="Unsubscribe from quick/+"]');
+    await unchecked('quick/+');
 
-    await click('#brokers button', 'Templates');
-    await chooseTemplate('Narrow', '#template-topics', '/nexus/+\nother/#');
-    await click('dialog button[aria-pressed]', 'Replace');
-    await click('dialog footer button:enabled', 'Replace subscriptions');
-    await checkNarrow();
-    // Wait for a new read before asserting that the old rows are gone.
-    await waitFor('main article', 'probe other/check');
-    if (get('main').textContent.includes('probe /outside') || get('[aria-label="View /outside"]')) {
-      throw new Error('The live view still contains /outside after applying the template');
-    }
-
+    await click('#brokers [aria-label="Edit Loopback"]');
+    await click('dialog [aria-label="Topics"]');
+    await pick('Narrow');
+    checkRows(['/#', '#', '/nexus/initial', '/mqtt_backend/#', 'quick/+', '/nexus/+', 'other/#']);
+    await click('dialog button[type="submit"]', 'Save Changes');
+    await unchecked('/nexus/+');
+    await unchecked('other/#');
+    await click('[aria-label="Subscribe to /mqtt_backend/#"]');
+    await click('[aria-label="Subscribe to /nexus/+"]');
+    await checkSelectedTopics();
+    await waitFor('main article', 'probe /mqtt_backend/status');
     await click('[aria-label="Disconnect Loopback"]');
     await click('[aria-label="Connect to Loopback"]');
-    await checkNarrow();
+    await checkSelectedTopics();
     await click('nav [title="Publish"]');
     await input('input#publish-topic', '/nexus/smoke');
     await input('#publish-message', '烟雾测试');

@@ -35,10 +35,11 @@ Choose **Configuration** to edit the broker list as JSON. Select an entry in the
 ### Workspace
 
 - Use the two buttons at the top left to show or hide **Brokers** and **Topic tree**. On smaller screens, the panels open over the workspace.
-- **Topic templates** fill the default subscriptions in the broker editor. Choose a template, edit the filters if needed, then save the broker. Use **Templates** to save a new set of filters, or edit saved templates in **Library**.
-- **Subscriptions → Templates** adds missing filters to the current connection without reconnecting. **Replace** swaps the saved list, reconnects an active broker and clears the live view. History stays on disk. Offline changes apply on the next connection.
+- **Library → Topics** saves individual MQTT filters or groups. Enter the filters first. A name is optional. Use **Topics** in a broker or the sidebar to search by name or filter, pick one, or **Use all** for a group.
+- **Broker topics** lists the actual filters as you add them. Picking a topic keeps existing rows and leaves new ones unchecked. Check **Auto** to subscribe on connect. Use **Edit as text** to enter filters in bulk. Newly typed filters default to Auto.
+- **Subscriptions → Topics** adds rows to the current broker without reconnecting. Check a row to subscribe and uncheck to stop. Topics picked from the library stay listed when unchecked. A counter such as `1/4` means one of four topics is active.
 - Drag the divider above **Subscriptions** or focus it and use the arrow keys to resize the panel up to half the sidebar. Double-click the divider to reset. Click the heading to collapse or restore it without changing subscriptions.
-- **Manual filters** `#` and `/#` stay unchecked on every connection and reconnect, including when a template contains them. Check the filter to enable it for this session. Adding a star never activates these two filters. Scoped filters such as `factory/#` and `/device/+/status` still restore automatically. Starring a scoped filter also subscribes when connected.
+- **Manual filters** `#` and `/#` stay unchecked on every connection and reconnect. Check the filter to enable it for this session. Adding a star never activates these two filters. Scoped filters such as `factory/#` and `/device/+/status` restore automatically once enabled. Starring a scoped filter also subscribes when connected.
 - **All topics** shows messages from all subscriptions. Select a topic to compare payloads, filter JSON fields, monitor charts or generate data structures. Pausing the **Recent** panel keeps the latest message and charts live.
 - **Publish** keeps the draft when switching tabs on the same broker. It subscribes to the target before sending if no active filter covers it. Switching brokers clears the draft and the live view.
 

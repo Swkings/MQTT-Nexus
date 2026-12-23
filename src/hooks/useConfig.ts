@@ -116,8 +116,9 @@ export function useConfig(notify: Notify) {
       return;
     }
     const invalid = (topics: string[] = []) => !topics.every(isValidTopicFilter);
-    const needsRepair = brokers.some(broker => invalid(broker.subscriptions) || invalid(broker.favoriteTopics))
-      || savedTopicTemplates.some(template => invalid(template.topics));
+    const needsRepair = brokers.some(broker =>
+      invalid(broker.topics) || invalid(broker.subscriptions) || invalid(broker.favoriteTopics)
+    ) || savedTopicTemplates.some(template => invalid(template.topics));
     notify(needsRepair
       ? { type: 'error', message: 'Exported with credentials. Fix invalid topic filters before importing this file.' }
       : { type: 'success', message: 'Configuration exported. The file includes saved credentials.' });
