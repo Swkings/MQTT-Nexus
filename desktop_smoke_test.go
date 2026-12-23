@@ -1,0 +1,148 @@
+//go:build smoke
+
+package main
+
+import (
+	_ "embed"
+	"fmt"
+	"net"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Swkings/MQTT-Nexus/internal/profile"
+	"github.com/eclipse/paho.mqtt.golang/packets"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+//go:embed tests/desktop-smoke.js
+var exerciseUI string
+
+// Wails records the process main thread during init. testing runs each test on
+// another goroutine, so dispatch the native application loop back to TestMain.
+var mainThread = make(chan func())
+
+func TestMain(m *testing.M) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	done := make(chan int)
+	go func() { done <- m.Run() }()
+	for {
+		select {
+		case run := <-mainThread:
+			run()
+		case code := <-done:
+			os.Exit(code)
+		}
+	}
+}
+
+// This test needs a desktop session. Only the test binary includes the UI driver.
+func TestDesktopSmoke(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	dir := t.TempDir()
+	prefs, err := profile.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brokers := fmt.Sprintf(`[{"id":"loop","name":"Loopback","clientId":"desktop-test","protocol":"mqtt","host":"127.0.0.1","port":%d,"path":"/","subscriptions":["nexus/smoke"]}]`, listener.Addr().(*net.TCPAddr).Port)
+	if err := prefs.Set(map[string]string{"mqtt_brokers": brokers}); err != nil {
+		t.Fatal(err)
+	}
+
+	finished := make(chan error)
+	completed := make(chan string, 1)
+	mainThread <- func() {
+		app, window := newDesktop(dir, fmt.Sprintf("com.mqtt-nexus.test%d", os.Getpid()))
+		result := make(chan string, 2)
+		app.Event.On("smoke:result", func(event *application.CustomEvent) {
+			result <- fmt.Sprint(event.Data)
+		})
+		window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+			t.Log("Wails runtime ready")
+			window.ExecJS(exerciseUI)
+		})
+		go func() {
+			if err := echoMQTT(listener); err != nil {
+				result <- err.Error()
+			}
+		}()
+		go func() {
+			select {
+			case <-app.Context().Done():
+				return
+			case message := <-result:
+				completed <- message
+			case <-time.After(30 * time.Second):
+				completed <- "no result from Wails WebView within 30 seconds"
+			}
+			app.Quit()
+		}()
+		finished <- app.Run()
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case message := <-completed:
+		if message != "ok" {
+			t.Fatal(message)
+		}
+	default:
+		t.Fatal("desktop closed before WebView checks completed")
+	}
+	saved, err := profile.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := saved.Values()
+	if !strings.Contains(values["mqtt_nexus_theme"], "transparent") ||
+		!strings.Contains(values["mqtt_saved_hosts"], "本机") || values["mqtt_brokers"] != "[]" {
+		t.Fatal("incomplete configuration import", values)
+	}
+}
+
+// A single loopback client using MQTT 3.1.1. Confirm its subscription and deliver
+// the actual bytes published by the WebView back to the desktop receiver.
+func echoMQTT(listener net.Listener) error {
+	conn, err := listener.Accept()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	for {
+		packet, err := packets.ReadPacket(conn)
+		if err != nil {
+			return err
+		}
+		switch p := packet.(type) {
+		case *packets.ConnectPacket:
+			_, err = conn.Write([]byte{0x20, 2, 0, 0})
+		case *packets.SubscribePacket:
+			if len(p.Topics) != 1 || p.Topics[0] != "nexus/smoke" {
+				return fmt.Errorf("unexpected subscription %v", p.Topics)
+			}
+			_, err = conn.Write([]byte{0x90, 3, byte(p.MessageID >> 8), byte(p.MessageID), 0})
+		case *packets.PublishPacket:
+			if p.TopicName != "nexus/smoke" || p.Qos != 0 || string(p.Payload) != "烟雾测试" {
+				return fmt.Errorf("unexpected publish packet %v", p)
+			}
+			err = p.Write(conn)
+		case *packets.DisconnectPacket:
+			return nil
+		default:
+			return fmt.Errorf("unexpected packet %T", packet)
+		}
+		if err != nil {
+			return err
+		}
+	}
+}

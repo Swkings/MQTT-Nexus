@@ -1,5 +1,5 @@
-import { openMqttClient } from '../../electron/mqttClient';
-import { createStorage } from '../../electron/storage';
+import { openMqttClient } from '../../shared/mqttClient';
+import { createStorage } from '../../shared/storage';
 import { browserSharedSettings, loadBrowserSettings, openBrowserFiles, saveBrowserSettings } from './opfsFiles';
 import type { WorkerCommand } from './messageStorage';
 

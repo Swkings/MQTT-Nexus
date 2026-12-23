@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, X } from 'lucide-react';
-import type { HistoryCursor, HistoryPage, HistoryQuery } from '../../electron/history';
+import type { HistoryCursor, HistoryPage, HistoryQuery } from '../../shared/history';
 import type { BrokerConfig } from '../types';
 import { historyRange } from '../lib/historyRange';
 import { messageStorage } from '../lib/messageStorage';

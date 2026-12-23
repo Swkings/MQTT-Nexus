@@ -1,5 +1,10 @@
 node_modules/
-build/
+/build/*
+!/build/config.yml
+/bin/
+/mqtt_nexus_windows_*.syso
+/MQTT-Nexus
+/MQTT-Nexus.exe
 dist/
 coverage/
 .DS_Store

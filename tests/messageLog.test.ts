@@ -3,13 +3,13 @@ import { mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { openDesktopStorage } from '../electron/desktopStorage';
+import { openDesktopStorage } from './support/desktopStorage';
 import {
   DEFAULT_SETTINGS, FEED_LIMIT, MAX_OFFSETS, MIB, MessageLog, VIEW_BYTES, isLogName,
   topicDirectory, validateSettings, type LogQuery, type ReceivedMessage,
-} from '../electron/messageLog';
-import { MessageRecorder } from '../electron/messageRecorder';
-import { openNodeFiles } from '../electron/nodeLogFiles';
+} from '../shared/messageLog';
+import { MessageRecorder } from '../shared/messageRecorder';
+import { openNodeFiles } from './support/nodeLogFiles';
 import { emptyWindow, mergePage } from '../src/hooks/mqttMessages';
 
 const query: LogQuery = { topic: null, after: 0, revision: -1, limit: 20 };

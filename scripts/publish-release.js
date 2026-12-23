@@ -2,13 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { selectAssets } from './release-assets.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageJson = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
-const builderConfig = JSON.parse(readFileSync(path.join(projectRoot, 'electron-builder.json'), 'utf8'));
 const argumentsList = process.argv.slice(2);
 const releaseDirectory = path.join(projectRoot, 'release');
-const repository = `${builderConfig.publish.owner}/${builderConfig.publish.repo}`;
+const repository = 'Swkings/MQTT-Nexus';
 const isDryRun = argumentsList.includes('--dry-run');
 
 function printHelp() {
@@ -89,24 +89,16 @@ try {
       if (!existsSync(resolvedPath) || !statSync(resolvedPath).isFile()) {
         throw new Error(`File does not exist: ${file}`);
       }
-      if (!installerPattern.test(resolvedPath) && !/\.blockmap$/i.test(resolvedPath) && !/^latest(?:-[\w-]+)?\.ya?ml$/i.test(path.basename(resolvedPath))) {
+      if (!installerPattern.test(resolvedPath) && path.basename(resolvedPath) !== 'SHA256SUMS') {
         throw new Error(`Unsupported release asset type: ${file}`);
       }
       return resolvedPath;
     });
   } else {
-    releaseFiles = readdirSync(releaseDirectory, { withFileTypes: true })
+    const names = readdirSync(releaseDirectory, { withFileTypes: true })
       .filter((entry) => entry.isFile())
-      .map((entry) => entry.name)
-      .filter((name) => {
-        const lowerName = name.toLowerCase();
-        const isSelectedVersion = lowerName.includes(selectedVersion.toLowerCase());
-        const isUpdaterMetadata = /^latest(?:-[\w-]+)?\.ya?ml$/i.test(name) &&
-          readFileSync(path.join(releaseDirectory, name), 'utf8').includes(`version: ${selectedVersion}`);
-        return (installerPattern.test(name) || lowerName.endsWith('.blockmap')) && isSelectedVersion || isUpdaterMetadata;
-      })
-      .sort()
-      .map((name) => path.join(releaseDirectory, name));
+      .map((entry) => entry.name);
+    releaseFiles = selectAssets(names, selectedVersion).map((name) => path.join(releaseDirectory, name));
   }
 } catch (error) {
   console.error(`Could not select release assets: ${error.message}`);

@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { Eye, EyeOff, Pencil, Trash2 } from 'lucide-react';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { cn } from '../lib/utils';
 import type { LibraryItem } from '../lib/brokerForm';
 
@@ -51,6 +52,7 @@ interface LibraryListProps {
 }
 
 export function LibraryList({ items, onDelete, onSelect, editingId, action }: LibraryListProps) {
+  const confirm = useConfirm();
   if (!items.length) {
     return <p className="py-8 text-center text-sm text-(--text-secondary)">No items saved yet.</p>;
   }
@@ -84,8 +86,10 @@ export function LibraryList({ items, onDelete, onSelect, editingId, action }: Li
               className="nx-icon hover:text-(--danger)"
               aria-label={`Delete ${item.alias}`}
               title={`Delete ${item.alias}`}
-              onClick={() => {
-                if (window.confirm(`Delete “${item.alias}” from the library?`)) onDelete(item.id);
+              onClick={async () => {
+                if (await confirm('Delete library item', `Delete “${item.alias}” from the library?`, 'Delete')) {
+                  onDelete(item.id);
+                }
               }}
             >
               <Trash2 className="size-3.5" />

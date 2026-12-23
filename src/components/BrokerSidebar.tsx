@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
 import { Download, HardDrive, Library, Pencil, Plus, RefreshCw, Server, Trash2, Upload } from 'lucide-react';
+import { useConfirm } from '../contexts/ConfirmContext';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import type { Notify } from '../hooks/useConfig';
 import { brokerUrl } from '../lib/config';
+import { desktop } from '../lib/desktop';
 import { cn } from '../lib/utils';
 import type { BrokerConfig } from '../types';
 import { SearchField } from './SearchField';
@@ -23,23 +25,20 @@ interface BrokerSidebarProps {
 
 function CheckUpdates({ notify }: { notify: Notify }) {
   const [checking, setChecking] = useState(false);
-  const updates = window.electronAPI?.updates;
-  if (!updates) return null;
+  if (!desktop) return null;
 
   async function check() {
-    if (!updates) return;
+    if (!desktop) return;
     setChecking(true);
     try {
-      const { status, version, message } = await updates.check();
+      const { status, version, message } = await desktop.checkForUpdates();
       const messages = {
-        available: `Downloading MQTT Nexus ${version}.`,
         current: `MQTT Nexus ${version} is up to date.`,
         manual: `Version ${version} is available. Opened the downloads page.`,
-        error: 'Could not check for updates.',
         unavailable: 'Updates are unavailable for this build.',
       };
       notify({
-        type: status === 'error' || status === 'unavailable' ? 'error' : 'success',
+        type: status === 'unavailable' ? 'error' : 'success',
         message: message || messages[status],
       });
     } catch (error) {
@@ -59,6 +58,7 @@ function CheckUpdates({ notify }: { notify: Notify }) {
 export function BrokerSidebar({
   brokers, session, onSelect, onAdd, onEdit, onOpenLibrary, onExportConfig, onImportConfig, notify,
 }: BrokerSidebarProps) {
+  const confirm = useConfirm();
   const [search, setSearch] = useState('');
   const [storageOpen, setStorageOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -122,8 +122,10 @@ export function BrokerSidebar({
                     className="nx-icon size-7 hover:text-(--danger)"
                     title="Delete broker"
                     aria-label={`Delete ${broker.name}`}
-                    onClick={() => {
-                      if (window.confirm(`Delete “${broker.name}” and its saved subscriptions?`)) deleteBroker(broker.id);
+                    onClick={async () => {
+                      if (await confirm('Delete broker', `Delete “${broker.name}” and its saved subscriptions?`, 'Delete')) {
+                        deleteBroker(broker.id);
+                      }
                     }}
                   >
                     <Trash2 size={14} />

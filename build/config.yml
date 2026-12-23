@@ -1,0 +1,22 @@
+version: '3'
+
+info:
+  companyName: MQTT Nexus Team
+  productName: MQTT Nexus
+  productIdentifier: com.mqtt-nexus.app
+  description: MQTT desktop client
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 750
+  ignore:
+    dir: [.git, node_modules, dist, dist-electron, release, bin]
+    watched_extension: ['*.go', 'go.mod']
+    git_ignore: true
+  executes:
+    - cmd: wails3 task common:dev:frontend
+      type: background
+    - cmd: go run .
+      type: primary
+      exit_policy: shutdown

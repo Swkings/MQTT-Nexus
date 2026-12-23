@@ -3,9 +3,9 @@ import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { HistoryReader, type HistoryQuery } from '../electron/history';
-import { MessageLog, VIEW_BYTES, topicDirectory, type ReceivedMessage } from '../electron/messageLog';
-import { openNodeFiles } from '../electron/nodeLogFiles';
+import { HistoryReader, type HistoryQuery } from '../shared/history';
+import { MessageLog, VIEW_BYTES, topicDirectory, type ReceivedMessage } from '../shared/messageLog';
+import { openNodeFiles } from './support/nodeLogFiles';
 
 const query: HistoryQuery = { brokerId: 'local', topic: 'line/temp', limit: 10 };
 const row = (n: number, payload = String(n)): ReceivedMessage => ({

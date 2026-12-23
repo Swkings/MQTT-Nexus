@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { DEFAULT_SETTINGS, type StorageSettings } from '../electron/messageLog';
-import { openNodeFiles } from '../electron/nodeLogFiles';
-import { createStorage, type SharedSettings } from '../electron/storage';
+import { DEFAULT_SETTINGS, type StorageSettings } from '../shared/messageLog';
+import { openNodeFiles } from './support/nodeLogFiles';
+import { createStorage, type SharedSettings } from '../shared/storage';
 
 const enabled = { ...DEFAULT_SETTINGS, retentionDays: 1 };
 const disabled = { ...DEFAULT_SETTINGS, retentionDays: 0 };

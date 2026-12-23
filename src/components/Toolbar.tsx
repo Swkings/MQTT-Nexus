@@ -2,6 +2,7 @@ import { History, MessagesSquare, Moon, Network, PanelLeft, Power, Send, Sun } f
 import { useTheme } from '../contexts/ThemeContext';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import { cn } from '../lib/utils';
+import { desktop } from '../lib/desktop';
 
 const tabs = [
   { view: 'messages', label: 'Messages', icon: MessagesSquare },
@@ -32,7 +33,7 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
 
   return (
     <header className="flex h-12 shrink-0 items-center border-b bg-(--bg-secondary) px-2 sm:px-3">
-      <div className={cn('mr-1 flex gap-0.5 sm:mr-3', window.electronAPI?.platform === 'darwin' && 'pl-[72px]')}>
+      <div className={cn('mr-1 flex gap-0.5 sm:mr-3', desktop?.platform === 'darwin' && 'pl-[72px]')}>
         <button
           className="nx-icon aria-expanded:bg-(--bg-tertiary) aria-expanded:text-(--text-primary)"
           aria-expanded={showBrokers}

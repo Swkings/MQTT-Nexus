@@ -1,19 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
+import { useConfirm } from '../contexts/ConfirmContext';
 import {
   defaultBroker, downloadBackup, parseBackup, parseBrokers, parseCredentials,
   parseHosts, parseTemplates, parseTheme, topicList,
 } from '../lib/config';
 import { isValidTopicFilter } from '../lib/topics';
+import { desktop } from '../lib/desktop';
 
 export type Notice = { type: 'error' | 'success'; message: string };
 export type Notify = (notice: Notice) => void;
 
+function loadSetting(key: string) {
+  return desktop ? desktop.getPreference(key) : localStorage.getItem(key);
+}
+
+async function saveSettings(changes: Record<string, unknown>) {
+  const values = Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, JSON.stringify(value)]));
+  if (desktop) return desktop.setPreferences(values);
+  for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
+}
+
 function useSetting<T>(
   key: string, parse: (raw: unknown, recover: () => void) => T, fallback: () => T, notify: Notify,
 ) {
+  const confirm = useConfirm();
   const [initial] = useState(() => {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = loadSetting(key);
       let incomplete = false;
       const value = raw === null ? fallback() : parse(JSON.parse(raw), () => { incomplete = true; });
       return { value, incomplete, missing: raw === null };
@@ -35,43 +48,63 @@ function useSetting<T>(
       }
       return;
     }
-    try {
-      if (protectOriginal.current && !window.confirm(
-        `Some entries in ${key} could not be loaded. Saving will discard those entries. Replace the original data?`,
+    async function persist() {
+      if (protectOriginal.current && !await confirm(
+        'Replace original data?', `Some entries in ${key} could not be loaded. Saving will discard those entries.`, 'Replace',
       )) {
         notify({ type: 'error', message: `Changes to ${key} apply to this session only. The original data is still saved.` });
         return;
       }
-      localStorage.setItem(key, JSON.stringify(value));
+      await saveSettings({ [key]: value });
       protectOriginal.current = false;
-    } catch {
-      notify({ type: 'error', message: `Could not save ${key} to local storage.` });
     }
-  }, [key, value, initial, notify]);
-  return [value, setValue] as const;
+    void persist().catch(() => {
+      notify({ type: 'error', message: `Could not save ${key} to local storage.` });
+    });
+  }, [key, value, initial, notify, confirm]);
+
+  // The import was confirmed and saved as a batch. Skip the per-setting effect.
+  function applySaved(next: T) {
+    previous.current = next;
+    protectOriginal.current = false;
+    setValue(next);
+  }
+  return [value, setValue, applySaved] as const;
 }
 
 function legacyFavorites() {
   try {
     // This legacy key remains untouched, even if it contains unsupported entries.
-    return topicList(JSON.parse(localStorage.getItem('mqtt_favorite_topics') ?? '[]'), () => {});
+    return topicList(JSON.parse(loadSetting('mqtt_favorite_topics') ?? '[]'), () => {});
   } catch {
     return [];
   }
 }
 
 export function useConfig(notify: Notify) {
-  const [brokers, setBrokers] = useSetting(
+  const confirm = useConfirm();
+  const [brokers, setBrokers, importBrokers] = useSetting(
     'mqtt_brokers', (raw, recover) => parseBrokers(raw, legacyFavorites(), recover),
     () => [defaultBroker(legacyFavorites())], notify,
   );
-  const [savedHosts, setSavedHosts] = useSetting('mqtt_saved_hosts', parseHosts, () => [], notify);
-  const [savedCredentials, setSavedCredentials] = useSetting('mqtt_saved_credentials', parseCredentials, () => [], notify);
-  const [savedTopicTemplates, setSavedTopicTemplates] = useSetting('mqtt_saved_topic_templates', parseTemplates, () => [], notify);
-  const [theme, setTheme] = useSetting('mqtt_nexus_theme', parseTheme, () => ({ mode: 'dark', overlay: 'opaque' } as const), notify);
+  const [savedHosts, setSavedHosts, importHosts] = useSetting('mqtt_saved_hosts', parseHosts, () => [], notify);
+  const [savedCredentials, setSavedCredentials, importCredentials] = useSetting(
+    'mqtt_saved_credentials', parseCredentials, () => [], notify,
+  );
+  const [savedTopicTemplates, setSavedTopicTemplates, importTemplates] = useSetting(
+    'mqtt_saved_topic_templates', parseTemplates, () => [], notify,
+  );
+  const [theme, setTheme, importTheme] = useSetting(
+    'mqtt_nexus_theme', parseTheme, () => ({ mode: 'dark', overlay: 'opaque' } as const), notify,
+  );
 
-  function exportConfig() {
-    downloadBackup({ brokers, savedHosts, savedCredentials, savedTopicTemplates, theme });
+  async function exportConfig() {
+    try {
+      if (!await downloadBackup({ brokers, savedHosts, savedCredentials, savedTopicTemplates, theme })) return;
+    } catch (error) {
+      notify({ type: 'error', message: `Could not export configuration. ${String(error)}` });
+      return;
+    }
     const invalid = (topics: string[] = []) => !topics.every(isValidTopicFilter);
     const needsRepair = brokers.some(broker => invalid(broker.subscriptions) || invalid(broker.favoriteTopics))
       || savedTopicTemplates.some(template => invalid(template.topics));
@@ -81,19 +114,35 @@ export function useConfig(notify: Notify) {
   }
 
   async function importConfig(file: File, onReplace: () => void) {
+    let data;
     try {
-      const data = parseBackup(JSON.parse(await file.text()));
-      if (!window.confirm('Replace all settings and saved credentials with this file? The current connection will close.')) return;
-      onReplace();
-      setBrokers(data.brokers);
-      setSavedHosts(data.savedHosts);
-      setSavedCredentials(data.savedCredentials);
-      setSavedTopicTemplates(data.savedTopicTemplates);
-      setTheme(data.theme);
-      notify({ type: 'success', message: 'Configuration imported.' });
+      data = parseBackup(JSON.parse(await file.text()));
     } catch {
       notify({ type: 'error', message: 'Invalid configuration. Check the file format and connection settings.' });
+      return;
     }
+    if (!await confirm(
+      'Import configuration', 'Replace all settings and saved credentials with this file? The current connection will close.', 'Replace',
+    )) return;
+    try {
+      await saveSettings({
+        mqtt_brokers: data.brokers,
+        mqtt_saved_hosts: data.savedHosts,
+        mqtt_saved_credentials: data.savedCredentials,
+        mqtt_saved_topic_templates: data.savedTopicTemplates,
+        mqtt_nexus_theme: data.theme,
+      });
+    } catch {
+      notify({ type: 'error', message: 'Could not save the imported configuration to local storage.' });
+      return;
+    }
+    onReplace();
+    importBrokers(data.brokers);
+    importHosts(data.savedHosts);
+    importCredentials(data.savedCredentials);
+    importTemplates(data.savedTopicTemplates);
+    importTheme(data.theme);
+    notify({ type: 'success', message: 'Configuration imported.' });
   }
 
   return {

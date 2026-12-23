@@ -5,8 +5,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { openNodeFiles } from '../electron/nodeLogFiles';
-import { MessageLog, topicDirectory, type LogFiles } from '../electron/messageLog';
+import { openNodeFiles } from './support/nodeLogFiles';
+import { MessageLog, topicDirectory, type LogFiles } from '../shared/messageLog';
 
 const name = 'b-local/factory/assembly/messages-test.jsonl';
 const row = Buffer.from('{"sensor":"温度"}\n');

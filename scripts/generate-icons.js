@@ -148,7 +148,7 @@ async function generateIco(iconBuffers, outputPath) {
 
 // 主函数
 async function main() {
-  console.log('🎨 开始生成 Electron 多平台图标...\n');
+  console.log('🎨 开始生成 MQTT Nexus 多平台图标...\n');
   console.log('📐 图标样式：渐变 Activity (cyan-500 to purple-600)\n');
   
   const iconBuffers = [];

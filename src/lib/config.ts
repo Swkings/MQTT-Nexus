@@ -1,4 +1,5 @@
 import { createClientId, parseHost, protocols } from './brokerForm';
+import { desktop } from './desktop';
 import { isValidTopicFilter } from './topics';
 import type { ThemeConfig } from './theme';
 import type { BrokerConfig, SavedHost, SavedCredential, SavedTopicTemplate } from '../types';
@@ -147,13 +148,16 @@ export function parseBackup(value: unknown): AppConfig {
   };
 }
 
-export function downloadBackup(data: AppConfig) {
+export async function downloadBackup(data: AppConfig) {
   const exportedAt = new Date().toISOString();
   const backup = { format: 'mqtt-nexus-config', version: 1, exportedAt, data };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
+  const text = JSON.stringify(backup, null, 2);
+  if (desktop) return desktop.exportConfig(text);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = `mqtt-nexus-config-${exportedAt.slice(0, 10)}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }

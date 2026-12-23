@@ -2,7 +2,7 @@
 
 <div align="center">
 
-[![Electron](https://img.shields.io/badge/Electron-Desktop-47848F?style=flat&logo=electron)](https://www.electronjs.org/)
+[![Wails 3](https://img.shields.io/badge/Wails-3-C93131)](https://v3.wails.io/)
 [![React](https://img.shields.io/badge/React-19-61dafb?style=flat&logo=react)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat&logo=typescript)](https://www.typescriptlang.org/)
 [![MQTT](https://img.shields.io/badge/MQTT-All_Protocols-CC0000?style=flat&logo=mqtt)](https://mqtt.org/)
@@ -15,16 +15,16 @@
 
 ---
 
-## ✨ Features
+## Features
 
-### 🔌 Complete MQTT Protocol Support
+### MQTT 3.1.1
 
-- ✅ **mqtt://** - TCP protocol for native connections (Electron only)
-- ✅ **mqtts://** - TLS/SSL encrypted TCP (Electron only)
+- ✅ **mqtt://** - TCP protocol for native connections (desktop only)
+- ✅ **mqtts://** - TLS/SSL encrypted TCP (desktop only)
 - ✅ **ws://** - WebSocket protocol for browser compatibility
 - ✅ **wss://** - Secure WebSocket for encrypted web connections
 
-> **Note**: Browser environment only supports `ws://` and `wss://`. For full MQTT protocol support, use the Electron desktop app.
+> **Note**: Browser environment only supports `ws://` and `wss://`. For full MQTT protocol support, use the Wails desktop app.
 
 ### Workspace
 
@@ -35,7 +35,7 @@
 
 ### Message storage
 
-Open [**Message storage**](docs/fig/storage.png) using the drive icon at the bottom of the Brokers sidebar. Incoming messages go to plain-text JSONL files. Desktop users can choose **Open folder** to inspect them under the application's `userData/messages` directory. The web app uses the browser's origin-private file system (`mqtt-nexus-messages`) in a dedicated worker. It requires HTTPS or localhost and browser support for OPFS and Web Locks.
+Open [**Message storage**](docs/fig/storage.png) using the drive icon at the bottom of the Brokers sidebar. Incoming messages go to plain-text JSONL files. Desktop users can choose **Open folder** to inspect them under the desktop profile's `messages/` directory. The web app uses the browser's origin-private file system (`mqtt-nexus-messages`) in a dedicated worker. It requires HTTPS or localhost and browser support for OPFS and Web Locks.
 
 | Setting | Default | Behavior |
 | --- | --- | --- |
@@ -65,184 +65,66 @@ Choose 10, 20, 50 or 100 records per page. The display budget is 2 MiB or one la
 	<img src="docs/fig/publish.png" alt="MQTT publish message panel" width="32%">
 </div>
 
-## 🚀 Quick Start
+## Quick Start
 
-### Prerequisites
-
-- Node.js >= 18.x
-- npm >= 9.x
-
-### One-Click Installation
-
-####  Online Installation (Recommended)
-
-Install directly without cloning the repository:
-
-**Linux/macOS:**
-```bash
-# Install from main branch
-curl -fsSL https://raw.githubusercontent.com/swkings/MQTT-Nexus/main/scripts/install-online.sh | bash
-
-# Or using wget
-wget -qO- https://raw.githubusercontent.com/swkings/MQTT-Nexus/main/scripts/install-online.sh | bash
-```
-
-**Windows (PowerShell):**
-```powershell
-# Install from main branch (PowerShell 5.1+ or PowerShell 7+)
-powershell -Command "iwr -UseBasicParsing https://raw.githubusercontent.com/swkings/MQTT-Nexus/main/scripts/install-online.ps1 | iex"
-
-# Or download and run manually
-# 1. Download the script
-iwr -UseBasicParsing https://raw.githubusercontent.com/swkings/MQTT-Nexus/main/scripts/install-online.ps1 -OutFile install-online.ps1
-
-# 2. Run the script
-.\install-online.ps1
-```
-
-**Note**: The `.bat` version is for CMD only. For PowerShell, use the `.ps1` version.
-
-#### Clone and Install
-
-**Linux/macOS:**
-```bash
-# Clone the repository
-git clone https://github.com/swkings/MQTT-Nexus.git
-cd MQTT-Nexus
-
-# Run the installation script
-chmod +x scripts/install.sh
-./scripts/install.sh
-
-# Options:
-# ./scripts/install.sh --skip-build   # Only install dependencies
-# ./scripts/install.sh --no-electron  # Build web version only
-```
-
-**Windows:**
-```bash
-scripts\install.bat
-```
-
-#### Install or update the current checkout
-
-With [Task](https://taskfile.dev/) installed, close the local app and run one of these commands from the repository root.
+The desktop app runs React 19 in the system WebView. Go handles MQTT connections, message storage, configuration, the clipboard and native dialogs. For development, use Go 1.26, Node.js 22.12 or later, npm and the Wails CLI version pinned in [go.mod](go.mod). Check the [platform prerequisites](docs/INSTALL.md) first. Linux builds use GTK 4 and WebKitGTK 6.0.
 
 ```bash
-task install:app
-task update:app
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+npm ci
+npm run desktop:dev
 ```
 
-Both commands build the current working tree and replace the user-level app managed by this task. They leave broker settings, message files and system packages in place. Linux uses `$XDG_DATA_HOME/mqtt-nexus/app` (default `~/.local/share/mqtt-nexus/app`), macOS uses `~/Applications/MQTT Nexus.app`, and Windows uses `%LOCALAPPDATA%\Programs\mqtt-nexus-local`. Launch from the applications menu on Linux, Applications on macOS or the Start menu on Windows.
+Make sure the Go bin directory is on PATH. The desktop command runs `wails3 dev` with Vite on loopback. Use `npm run desktop:dev -- -port 9246` to select another port. For the standalone browser version use `npm run dev` and open [localhost:3000](http://localhost:3000).
 
-Local builds use `task update:app` for updates. Launching the desktop app again focuses the existing window for that user profile.
+### Upgrading an existing desktop profile
 
-#### Manual Installation
+Close the old application first. The first launch reads the packaged desktop app's saved brokers, subscriptions, favorites, libraries and theme from its local Chromium profile. It saves them in `preferences.json` and leaves the old database in place. Later launches use the new preferences. The app reuses `messages/`, including JSONL history and storage settings. The normal profile locations are listed below.
 
-```bash
-# Install dependencies
-npm install
+| Platform | Profile |
+| --- | --- |
+| Linux | `$XDG_CONFIG_HOME/mqtt-nexus` or `~/.config/mqtt-nexus` |
+| macOS | `~/Library/Application Support/mqtt-nexus` |
+| Windows | `%APPDATA%\mqtt-nexus` |
 
-# Build the application
-npm run build
-```
-
-### Development
-
-#### Option 1: Electron Desktop App (Recommended)
-
-Run in Electron desktop mode with full MQTT protocol support:
-
-```bash
-npm run electron:dev
-```
-
-This launches both the Vite dev server and Electron window.
-
-#### Option 2: Web Browser Mode
-
-Run in browser mode (WebSocket protocols only):
-
-```bash
-npm run dev
-```
-
-Then visit http://localhost:3000
+Profiles named `MQTT Nexus` and `MQTT-Nexus` are also recognized. For another browser origin or a different machine, use **Export configuration** and **Import configuration** in the Brokers sidebar. Backups, preferences and message logs can contain credentials or other private data. Store them securely.
 
 ### Checks
-
-Run the unit tests with Node 18.19+ or a recent LTS release. The Electron check uses an isolated profile and a hidden desktop window.
 
 ```bash
 npm run lint
 npm test
-bash scripts/verify-theme.sh
+go test -race ./...
+go vet ./...
+npm run test:desktop
 ```
+
+The last command needs a graphical session. It opens a Wails window with a temporary profile and a loopback MQTT endpoint, switches theme, loads storage settings, subscribes, publishes, checks live and saved messages and imports a test backup. No external broker is involved.
+
+## Build and distribution
+
+| Command | Result |
+| --- | --- |
+| `npm run build` | Standalone Vite build in `dist/` |
+| `npm run desktop:build` or `wails3 build` | Native program with the compiled React assets embedded |
+| `npm run desktop:package` or `wails3 package` | Native program and installation packages in `release/` |
+| `task install:app` or `task update:app` | Install or update the current checkout for this user |
+| `npm run release:upload -- --dry-run` | Preview release files without contacting GitHub |
+
+On Linux the native program is `release/mqtt-nexus`. Packaging produces DEB and RPM files. Add `-- --appimage` to the npm package command for an AppImage. On Windows, packaging builds a portable executable and an NSIS installer. On macOS it creates an app bundle, ZIP and DMG. See [installation instructions](docs/INSTALL.md) for signing and build tools.
+
+Packaged builds check GitHub Releases when you click **Check for updates**. If a newer version is available the app opens its download page for manual installation. The previous auto-installer and update metadata are no longer used. For user-level source installations, update the checkout and run `task update:app`. Desktop errors are logged to `~/.mqtt-nexus/main.log`.
+
+The upload command requires an authenticated GitHub CLI. After reviewing the dry run, `npm run release:upload` creates a missing release or replaces matching assets on the release for the version in `package.json`. No build or installation command publishes anything.
 
 ---
 
-## 📦 Build & Distribution
-
-Run the common repository tasks with [go-task](https://taskfile.dev/):
-
-```bash
-task lint
-task run
-task build
-task upload
-```
-
-### Build for Current Platform
-
-```bash
-npm run electron:build
-```
-
-### Build for Specific Platforms
-
-```bash
-# Windows
-npm run electron:build:win
-
-# macOS
-npm run electron:build:mac
-
-# Linux
-npm run electron:build:linux
-```
-
-Build artifacts will be in the `release/` directory.
-
-After building packages, upload them to GitHub Releases. The script creates the release with generated notes if it does not exist:
-
-```bash
-npm run release:upload
-```
-
-By default, it uses the version in `package.json` and uploads matching packages and updater metadata from `release/`. Select another version or tag and specific files with:
-
-```bash
-npm run release:upload -- --version 1.1.6 --tag v1.1.6 --files "release/MQTT Nexus-1.1.6.AppImage" release/latest-linux.yml
-```
-
-It requires GitHub CLI (`gh`) to be installed and authenticated with permission to create releases and upload assets. The release tag must identify the source commit; if GitHub CLI creates a missing tag, it uses the repository's default branch. Preview file selection without contacting GitHub with `npm run release:upload -- --version 1.1.6 --files "release/MQTT Nexus-1.1.6.AppImage" --dry-run`.
-
-### Releases and Updates
-
-Build each platform package locally with the commands above. Local builds do not publish automatically. To release them, run `npm run release:upload` or attach files manually on the [GitHub Releases](https://github.com/Swkings/MQTT-Nexus/releases) page.
-
-Attach the generated `latest*.yml` and `*.blockmap` files alongside the installers so the Windows NSIS installer and Linux AppImage can find updates. macOS automatic updates require signed application builds. The Windows portable build and Linux `.deb`/`.rpm` packages must be updated manually; checking from a Linux package first compares the installed version with the latest GitHub Release, then opens the download page only when a newer version is available. Locally generated `.pkg` files can also be attached to the release.
-
-Runtime error logs are written to `~/.mqtt-nexus/main.log`.
-
----
-
-## 🔌 Protocol Support
+## Protocol Support
 
 | Protocol | Port | Security | Environment | Use Case |
 |----------|------|----------|-------------|----------|
-| `mqtt://` | 1883 | ❌ None | Electron Only | LAN development |
-| `mqtts://` | 8883 | ✅ TLS/SSL | Electron Only | Production secure |
+| `mqtt://` | 1883 | ❌ None | Desktop only | LAN development |
+| `mqtts://` | 8883 | ✅ TLS/SSL | Desktop only | Production secure |
 | `ws://` | 8083 | ❌ None | All | Web development |
 | `wss://` | 8084 | ✅ TLS/SSL | All | Production web |
 
@@ -260,56 +142,24 @@ Runtime error logs are written to `~/.mqtt-nexus/main.log`.
 
 ---
 
-## 📚 Documentation
+## Documentation
 
 - **[Installation Guide](docs/INSTALL.md)** - Installation and troubleshooting
 - **[Online Installation Guide](docs/ONLINE_INSTALL.md)** - Online installation options
 - **[Windows Installation Guide](docs/WINDOWS_INSTALL.md)** - Windows-specific instructions
 - **[Quick Reference](docs/QUICK_REFERENCE.md)** - Common commands and configuration
-- **[AI Studio App](https://ai.studio/apps/9135169b-d016-48af-b698-76e4e67fece04)** - View in AI Studio
 
----
+## Project structure
 
-## 🛠️ Tech Stack
-
-- **Frontend**: React 19 + TypeScript
-- **Build Tool**: Vite 6
-- **Styling**: Tailwind CSS 4
-- **MQTT Client**: MQTT.js 5
-- **Desktop**: Electron 35
-- **Icons**: Lucide React
-- **AI**: Google Gemini API
-
----
-
-## 📁 Project Structure
-
-```
-MQTT-Nexus/
-├── electron/              # Electron main process
-│   ├── main.ts           # Main entry point
-│   └── preload.ts        # Preload script
-├── src/                  # React frontend
-│   ├── components/       # UI components
-│   ├── hooks/            # Custom hooks (useMqtt)
-│   ├── lib/              # Utilities
-│   └── types.ts          # Type definitions
-├── dist/                 # Vite build output
-├── dist-electron/        # Electron build output
-├── release/              # Packaged applications
-└── package.json          # Project configuration
-```
-
----
-
-## 🔐 Security Best Practices
-
-1. **Use Encrypted Protocols**: Always prefer `mqtts://` or `wss://` in production
-2. **Enable Authentication**: Configure username/password for brokers
-3. **Verify Certificates**: Validate TLS certificates for secure connections
-4. **Protect API Keys**: Never commit `.env.local` to version control
-
----
+| Path | Responsibility |
+| --- | --- |
+| `main.go`, `assets_*.go`, `build/config.yml` | Wails window, application lifecycle and frontend asset delivery |
+| `internal/desktop/`, `src/lib/desktop.ts` | Go service, Wails calls and session events |
+| `internal/mqttclient/` | Eclipse Paho Go client, reconnects, command acknowledgements and batched recording |
+| `internal/storage/` | Native JSONL store, live index, history search and retention |
+| `internal/profile/` | Desktop preference persistence and legacy import |
+| `src/`, `shared/` | React, TypeScript, Tailwind CSS, shared types and browser MQTT.js worker storage |
+| `scripts/` | Local installation, packaging and release tooling |
 
 ## 🤝 Contributing
 
@@ -323,6 +173,6 @@ MIT License
 
 <div align="center">
 
-**Built with ❤️ using React, Electron, and MQTT**
+**Built with React, Go, Wails 3 and MQTT**
 
 </div>

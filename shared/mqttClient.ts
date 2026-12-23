@@ -27,7 +27,7 @@ export interface MqttConnection {
   close(): void;
 }
 
-// Both the Electron main process and the browser use the same MQTT.js lifecycle.
+// The browser worker owns the MQTT.js connection and its OPFS recorder.
 export function openMqttClient(
   url: string,
   options: ConnectionOptions,

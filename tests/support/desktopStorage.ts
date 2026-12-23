@@ -1,8 +1,8 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DEFAULT_SETTINGS, validateSettings } from './messageLog.js';
+import { DEFAULT_SETTINGS, validateSettings } from '../../shared/messageLog.js';
 import { openNodeFiles } from './nodeLogFiles.js';
-import { createStorage } from './storage.js';
+import { createStorage } from '../../shared/storage.js';
 
 export async function openDesktopStorage(userData: string, flush: () => void) {
   const directory = join(userData, 'messages');

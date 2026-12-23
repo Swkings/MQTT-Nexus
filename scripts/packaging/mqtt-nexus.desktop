@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MQTT Nexus
+Exec=mqtt-nexus
+Icon=mqtt-nexus
+Terminal=false
+Categories=Development;
+StartupWMClass=com.mqtt-nexus.app

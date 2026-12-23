@@ -1,4 +1,4 @@
-import { LiveWindowLimit, type LogPage, type LogRow } from '../../electron/messageLog';
+import { LiveWindowLimit, type LogPage, type LogRow } from '../../shared/messageLog';
 
 export interface MqttMessage {
   id: string;

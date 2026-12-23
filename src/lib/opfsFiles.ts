@@ -11,8 +11,8 @@ import {
   type LogSegment,
   type LogWriter,
   type StorageSettings,
-} from '../../electron/messageLog';
-import type { SharedSettings } from '../../electron/storage';
+} from '../../shared/messageLog';
+import type { SharedSettings } from '../../shared/storage';
 
 const folder = 'mqtt-nexus-messages';
 const settingsFile = 'settings.json';

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MqttBridge, MqttEvent } from '../electron/mqttClient';
+import type { MqttBridge, MqttEvent } from '../shared/mqttClient';
 import { emptyWindow, mergePage } from '../src/hooks/mqttMessages';
-import { VIEW_BYTES, type LogPage } from '../electron/messageLog';
+import { VIEW_BYTES, type LogPage } from '../shared/messageLog';
 import { openMqttSession } from '../src/hooks/mqttSession';
 
 function page(topic: string, values: string[], bytes = 32): LogPage {

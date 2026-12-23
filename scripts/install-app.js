@@ -3,18 +3,14 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
-  rmSync, symlinkSync, writeFileSync,
+  lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appID, buildApp, marker, pkg, product } from './build-app.js';
 
 const script = fileURLToPath(import.meta.url);
-const root = resolve(dirname(script), '..');
-const config = JSON.parse(readFileSync(join(root, 'electron-builder.json'), 'utf8'));
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const marker = 'mqtt-nexus-local.id';
 
 export function installPaths(platform = process.platform, env = process.env, home = homedir()) {
   switch (platform) {
@@ -30,68 +26,21 @@ export function installPaths(platform = process.platform, env = process.env, hom
     }
     case 'darwin':
       return {
-        app: join(home, 'Applications', config.productName + '.app'),
-        executable: join('Contents', 'MacOS', config.productName),
+        app: join(home, 'Applications', product + '.app'),
+        executable: join('Contents', 'MacOS', product),
         resources: join('Contents', 'Resources'),
       };
     case 'win32':
       return {
         app: join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Programs', pkg.name + '-local'),
         launcher: join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'Microsoft', 'Windows',
-          'Start Menu', 'Programs', config.productName + ' (Local).lnk'),
-        executable: config.productName + '.exe',
+          'Start Menu', 'Programs', product + ' (Local).lnk'),
+        executable: product + '.exe',
         resources: 'resources',
       };
     default:
       throw new Error(`Unsupported desktop platform: ${platform}`);
   }
-}
-
-async function buildApp(stage) {
-  const modules = join(root, 'node_modules');
-  const options = { cwd: root, stdio: 'inherit' };
-  if (!existsSync(modules)) execFileSync('npm', ['ci'], { ...options, shell: process.platform === 'win32' });
-  const tsc = join(modules, 'typescript/bin/tsc');
-  execFileSync(process.execPath, [tsc, '--noEmit'], options);
-  execFileSync(process.execPath, [tsc, '-p', 'electron/tsconfig.json', '--outDir', join(stage, 'dist-electron')], options);
-  execFileSync(process.execPath, [
-    join(modules, 'vite/bin/vite.js'), 'build', '--outDir', join(stage, 'dist'), '--emptyOutDir',
-  ], options);
-
-  // Give electron-builder only this build's outputs, using the checkout's installed runtime.
-  copyFileSync(join(root, 'package.json'), join(stage, 'package.json'));
-  mkdirSync(join(stage, 'public'));
-  copyFileSync(join(root, 'public/icon.png'), join(stage, 'public/icon.png'));
-  symlinkSync(modules, join(stage, 'node_modules'), 'junction');
-  writeFileSync(join(stage, marker), config.appId);
-  const { default: builder } = await import('electron-builder');
-  let output;
-  await builder.build({
-    projectDir: stage,
-    targets: builder.Platform.current().createTarget('dir'),
-    publish: 'never',
-    config: {
-      ...config,
-      productName: process.platform === 'linux' ? 'MQTT-Nexus' : config.productName,
-      electronDist: join(modules, 'electron', 'dist'),
-      npmRebuild: false,
-      directories: { output: join(stage, 'out'), buildResources: join(root, 'public') },
-      files: [...config.files, 'public/icon.png'],
-      mac: { ...config.mac, identity: null },
-      win: { ...config.win, signAndEditExecutable: false },
-      extraResources: [
-        { from: marker, to: marker },
-        { from: join(root, 'public/icon.png'), to: 'icon.png' },
-        { from: join(root, 'public/icons/icon.ico'), to: 'icon.ico' },
-      ],
-      afterPack: context => { output = context.appOutDir; },
-    },
-  });
-  if (!output) throw new Error('No packaged application was produced.');
-  if (process.platform !== 'darwin') return output;
-  const bundle = join(output, config.productName + '.app');
-  execFileSync('codesign', ['--force', '--deep', '--sign', '-', bundle], options);
-  return bundle;
 }
 
 export function desktopEntry(paths) {
@@ -105,7 +54,7 @@ Exec="${executable}" %U
 Icon=${icon}
 Terminal=false
 Categories=Development;
-StartupWMClass=MQTT-Nexus
+StartupWMClass=${appID}
 X-MQTT-Nexus-Local=true
 `;
 }
@@ -140,8 +89,9 @@ function createLauncher(paths, file) {
 
 function verifyApp(app, paths) {
   const id = join(app, paths.resources, marker);
-  if (!lstatSync(app).isDirectory() || !existsSync(id) || readFileSync(id, 'utf8') !== config.appId
-      || !existsSync(join(app, paths.executable)) || !existsSync(join(app, paths.resources, 'app.asar'))) {
+  const isFile = file => lstatSync(file, { throwIfNoEntry: false })?.isFile();
+  if (!lstatSync(app).isDirectory() || !isFile(id) || readFileSync(id, 'utf8') !== appID
+      || !isFile(join(app, paths.executable))) {
     throw new Error(`Expected an installation managed by task install:app at ${app}.`);
   }
 }
@@ -175,13 +125,13 @@ export function activate(paths, built, shortcut) {
   return updating;
 }
 
-async function install() {
+function install() {
   const paths = installPaths();
   mkdirSync(dirname(paths.app), { recursive: true });
   const stage = mkdtempSync(join(dirname(paths.app), '.mqtt-nexus-build-'));
   let shortcut;
   try {
-    const built = await buildApp(stage);
+    const built = buildApp(join(stage, 'app'), { local: true });
     if (paths.launcher) {
       const folder = dirname(paths.launcher);
       mkdirSync(folder, { recursive: true });
@@ -198,8 +148,10 @@ async function install() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === script) {
-  install().catch(error => {
+  try {
+    install();
+  } catch (error) {
     console.error('Local installation failed:', error.message);
     process.exitCode = 1;
-  });
+  }
 }

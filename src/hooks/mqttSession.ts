@@ -1,5 +1,5 @@
 import { browserMqtt } from '../lib/messageStorage';
-import type { ConnectionOptions, MqttBridge, MqttConnection, MqttEvent } from '../../electron/mqttClient';
+import type { ConnectionOptions, MqttBridge, MqttConnection, MqttEvent } from '../../shared/mqttClient';
 
 let sessionSequence = 0;
 

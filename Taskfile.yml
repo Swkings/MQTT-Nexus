@@ -2,50 +2,66 @@ version: '3'
 
 tasks:
   lint:
-    desc: Type-check the project
+    desc: Type-check the React application
     cmds:
       - npm run lint
 
-  run:
+  common:dev:frontend:
     desc: Start the Vite development server
+    aliases: [run]
     cmds:
       - npm run dev
-  
-  run:app:
-    desc: Start the application
-    cmds:
-      - npm run electron:dev
 
-  build:
-    desc: Build the web application
+  run:app:
+    desc: Start the Wails desktop app in development mode
+    cmds:
+      - npm run desktop:dev
+
+  build:web:
+    desc: Build the React web application
     cmds:
       - npm run build
 
-  build:app:
-    desc: Build the application for current platform
+  build:
+    desc: Build the native desktop application
+    env:
+      GOOS: '{{.GOOS | default OS}}'
+      GOARCH: '{{.ARCH | default ARCH}}'
     cmds:
-      - npm run electron:build
+      - npm run desktop:build
+
+  package:
+    desc: Build the desktop application and installers
+    aliases: ['build:app']
+    env:
+      GOOS: '{{.GOOS | default OS}}'
+      GOARCH: '{{.ARCH | default ARCH}}'
+    cmds:
+      - npm run desktop:package
+
+  build:app:win:
+    desc: Build the Windows executable and NSIS installer
+    cmds:
+      - task: package
+        vars: {GOOS: windows}
+
+  build:app:linux:
+    desc: Build Linux DEB and RPM packages on Linux
+    cmds:
+      - task: package
+        vars: {GOOS: linux}
+
+  build:app:mac:
+    desc: Build macOS DMG and ZIP packages on macOS
+    cmds:
+      - task: package
+        vars: {GOOS: darwin}
 
   install:app:
     desc: Build this checkout and install or update the desktop app for the current user
-    aliases: [update:app]
+    aliases: ['update:app']
     cmds:
       - node scripts/install-app.js
-
-  build:app:win:
-    desc: Build the application for Windows platform
-    cmds:
-      - npm run electron:build:win
-  
-  build:app:linux:
-    desc: Build the application for Linux platform
-    cmds:
-      - npm run electron:build:linux
-
-  build:app:mac:
-    desc: Build the application for macOS platform
-    cmds:
-      - npm run electron:build:mac
 
   upload:
     desc: Upload release assets to GitHub Releases

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { FolderOpen, HardDrive, Info } from 'lucide-react';
-import { DEFAULT_SETTINGS } from '../../electron/messageLog';
+import { DEFAULT_SETTINGS } from '../../shared/messageLog';
 import type { Notify } from '../hooks/useConfig';
 import { messageStorage } from '../lib/messageStorage';
 import { FormDialog } from './FormDialog';

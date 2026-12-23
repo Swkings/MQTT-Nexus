@@ -1,4 +1,4 @@
-import { validTopicString, isValidPublishTopic } from '../../electron/topic';
+import { validTopicString, isValidPublishTopic } from '../../shared/topic';
 
 export { isValidPublishTopic };
 

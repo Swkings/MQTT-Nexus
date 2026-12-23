@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MAX_HISTORY } from '../../electron/messageLog';
+import { MAX_HISTORY } from '../../shared/messageLog';
 import { messageStorage } from '../lib/messageStorage';
 import { emptyWindow, mergePage } from './mqttMessages';
 

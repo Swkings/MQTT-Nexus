@@ -20,7 +20,6 @@ function fixture(t: TestContext) {
     const shortcut = join(base, version + '.desktop');
     mkdirSync(resources, { recursive: true });
     writeFileSync(join(resources, 'mqtt-nexus-local.id'), 'com.mqtt-nexus.app');
-    writeFileSync(join(resources, 'app.asar'), version);
     writeFileSync(join(built, paths.executable), version);
     if (!failShortcut) writeFileSync(shortcut, desktopEntry(paths) + '# ' + version);
     return activate(paths, built, shortcut);
@@ -57,6 +56,19 @@ test('an existing, unrelated desktop launcher is preserved', t => {
   assert.equal(readFileSync(launcher, 'utf8'), 'manual installation');
 });
 
+test('a missing executable or invalid local installation marker prevents replacement', t => {
+  const { app, executable, install } = fixture(t);
+  install('v1');
+  const marker = join(app, 'resources', 'mqtt-nexus-local.id');
+  writeFileSync(marker, 'unrelated');
+  assert.throws(() => install('v2'), /managed by/);
+  assert.equal(readFileSync(executable, 'utf8'), 'v1');
+  writeFileSync(marker, 'com.mqtt-nexus.app');
+  rmSync(executable);
+  assert.throws(() => install('v3'), /managed by/);
+  assert.equal(existsSync(executable), false);
+});
+
 test('install refuses unrelated directories and directory links', t => {
   const { base, app, install } = fixture(t);
   mkdirSync(app);
@@ -71,6 +83,7 @@ test('local installs use per-user paths and quote the Linux desktop command', ()
   const paths = installPaths('linux', {}, home);
   assert.equal(paths.app, join(home, '.local', 'share', 'mqtt-nexus', 'app'));
   assert.match(desktopEntry(paths), /Exec=".*Mock user 100%%.*mqtt-nexus" %U/);
+  assert.match(desktopEntry(paths), /^StartupWMClass=com\.mqtt-nexus\.app$/m);
   assert.throws(() => installPaths('linux', { XDG_DATA_HOME: 'relative' }), /absolute/);
   assert.equal(installPaths('darwin', {}, home).app, join(home, 'Applications', 'MQTT Nexus.app'));
   assert.equal(installPaths('win32', { LOCALAPPDATA: home }).app, join(home, 'Programs', 'mqtt-nexus-local'));

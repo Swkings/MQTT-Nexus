@@ -1,6 +1,7 @@
-import type { HistoryQuery } from '../../electron/history';
-import type { LogQuery, StorageBridge, StorageSettings } from '../../electron/messageLog';
-import type { MqttBridge, MqttCommand, MqttEvent, ConnectionOptions } from '../../electron/mqttClient';
+import type { HistoryQuery } from '../../shared/history';
+import type { LogQuery, StorageBridge, StorageSettings } from '../../shared/messageLog';
+import type { MqttBridge, MqttCommand, MqttEvent, ConnectionOptions } from '../../shared/mqttClient';
+import { desktop } from './desktop';
 
 export type WorkerCommand =
   | { action: 'settings' | 'clear' | 'cancelHistory' }
@@ -12,7 +13,6 @@ export type WorkerCommand =
   | { action: 'execute'; id: string; command: MqttCommand }
   | { action: 'disconnect'; id: string };
 
-const desktop = typeof window === 'undefined' ? undefined : window.electronAPI;
 const listeners = new Set<Parameters<MqttBridge['onEvent']>[0]>();
 const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>();
 let worker: Worker | undefined;

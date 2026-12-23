@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { desktop } from '../lib/desktop';
 
 interface CopyButtonProps {
   title: string;
@@ -21,7 +22,9 @@ export function CopyButton({ title, text, children, className, icon = Copy }: Co
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
+      const content = typeof text === 'function' ? text() : text;
+      if (desktop) await desktop.copyText(content);
+      else await navigator.clipboard.writeText(content);
       setResult('Copied');
     } catch {
       setResult('Copy failed');

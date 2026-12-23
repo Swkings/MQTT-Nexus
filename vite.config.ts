@@ -4,27 +4,26 @@ import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 
 export default defineConfig(({mode}) => {
-  const env = loadEnv(mode, '.', '');
+  const env = loadEnv(mode, '.', 'VITE_');
+  const desktopPort = process.env.WAILS_VITE_PORT;
   return {
     plugins: [react(), tailwindcss()],
-    define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
     },
     server: {
-      // 使用环境变量中的端口，默认为 3000
-      port: parseInt(process.env.VITE_APP_DEFAULT_PORT || '3000', 10),
-      host: '0.0.0.0',
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
+      port: Number(desktopPort || env.VITE_APP_DEFAULT_PORT || 3000),
+      strictPort: !!desktopPort,
+      host: desktopPort ? '127.0.0.1' : '0.0.0.0',
+      hmr: process.env.DISABLE_HMR === 'true' ? false : desktopPort
+        ? { protocol: 'ws', host: '127.0.0.1', port: Number(desktopPort) }
+        : true,
     },
     base: './',
     build: {
+      target: 'es2022',
       outDir: 'dist',
       rollupOptions: {
         input: {

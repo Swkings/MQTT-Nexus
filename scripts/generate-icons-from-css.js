@@ -210,7 +210,7 @@ async function generateIco(iconBuffers, outputPath) {
 
 // 主函数
 async function main() {
-    console.log('🎨 开始生成 Electron 图标（精确还原 CSS 设计）...\n');
+    console.log('🎨 开始生成 MQTT Nexus 图标（精确还原 CSS 设计）...\n');
   console.log('📐 设计来源：src/App.tsx:240-242');
   console.log('🎨 CSS 样式:');
   console.log('   - bg-gradient-to-br from-cyan-500 to-purple-600');

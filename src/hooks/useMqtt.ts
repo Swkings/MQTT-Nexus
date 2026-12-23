@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ConnectionOptions, MqttCommand, MqttConnection } from '../../electron/mqttClient';
+import type { ConnectionOptions, MqttCommand, MqttConnection } from '../../shared/mqttClient';
 import { isValidPublishTopic, isValidTopicFilter } from '../lib/topics';
+import { desktop } from '../lib/desktop';
 import { openMqttSession } from './mqttSession';
 import { useMessageWindow } from './useMessageWindow';
 export type { MqttMessage } from './mqttMessages';
@@ -54,7 +55,7 @@ export function useMqtt() {
             });
             break;
         }
-      }, window.electronAPI?.mqtt);
+      }, desktop?.mqtt);
       active.current = session;
     } catch (error) {
       setConnection({ status: 'error', errorMsg: error instanceof Error ? error.message : 'Connection failed' });

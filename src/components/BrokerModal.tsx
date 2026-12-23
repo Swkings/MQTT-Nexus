@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Library, Server } from 'lucide-react';
 import type { BrokerConfig, SavedHost, SavedCredential, SavedTopicTemplate } from '../types';
 import { cn } from '../lib/utils';
+import { desktop } from '../lib/desktop';
 import {
   brokerDraft, changeProtocol, formatFilters, parseBroker, parseLibraryItem, protocols,
   type BrokerDraft, type LibraryItem, type LibraryKind, type Protocol,
@@ -31,8 +32,7 @@ export function BrokerModal(props: BrokerModalProps) {
 
 function BrokerEditor(props: BrokerModalProps) {
   const { onClose, onSave, initialData, savedHosts, savedCredentials, savedTopicTemplates } = props;
-  const desktop = !!window.electronAPI?.mqtt;
-  const [draft, setDraft] = useState(() => brokerDraft(initialData, desktop));
+  const [draft, setDraft] = useState(() => brokerDraft(initialData, !!desktop));
   const [error, setError] = useState('');
   const [picker, setPicker] = useState<LibraryKind | null>(null);
   const isWebSocket = draft.protocol.startsWith('ws');

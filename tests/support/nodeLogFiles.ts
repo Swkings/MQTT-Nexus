@@ -3,7 +3,7 @@ import {
   chmod, lstat, mkdir, open, opendir, readdir, realpath, rmdir, unlink, type FileHandle,
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { isLogName, newestFirst, type LogFiles, type LogRange, type LogSegment, type LogWriter } from './messageLog.js';
+import { isLogName, newestFirst, type LogFiles, type LogRange, type LogSegment, type LogWriter } from '../../shared/messageLog.js';
 
 const { O_CREAT, O_EXCL, O_NOFOLLOW = 0, O_NONBLOCK = 0, O_RDONLY, O_RDWR } = constants;
 const fileFlags = O_NOFOLLOW | O_NONBLOCK;
