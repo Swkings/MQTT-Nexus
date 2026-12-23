@@ -29,7 +29,15 @@ npm ci
 
 ## 安装到当前用户
 
-关闭正在运行的 MQTT Nexus，然后在仓库根目录执行 `node scripts/install-app.js`。如果已安装 Task，也可使用 `task install:app` 或 `task update:app`。这些命令都会从当前工作区重新构建，更新时只替换带本地安装标记的应用。
+关闭正在运行的 MQTT Nexus，然后在仓库根目录执行以下命令。
+
+```bash
+task install
+```
+
+首次执行会从当前工作区构建并安装桌面版。再次执行会更新程序和快捷方式，保留配置与消息文件。更新仅替换带本地安装标记的应用，包括旧版 `task install:app` 安装的副本。
+
+`task install:app` 和 `task update:app` 仍可使用。未安装 Task 时，可直接执行 `node scripts/install-app.js`。
 
 | 系统 | 默认安装路径 | 启动位置 |
 | --- | --- | --- |
@@ -65,4 +73,4 @@ npm run desktop:package
 - Linux 无法编译时，用 `pkg-config --modversion gtk4 webkitgtk-6.0 x11` 检查系统依赖。
 - 本地更新提示目录或快捷方式不受管理时，先检查冲突位置。安装程序会保留无法确认归属的文件。
 - 开发服务器端口冲突时，使用 `WAILS_VITE_PORT` 设置桌面开发端口。独立网页使用 `VITE_APP_DEFAULT_PORT`，默认 3000。
-- 打包版检查到新版本后会打开下载页面。通过本地源码安装的用户请在更新工作区后重新执行 `task update:app`。
+- 打包版检查到新版本后会打开下载页面。通过本地源码安装的用户请在更新工作区后重新执行 `task install`。

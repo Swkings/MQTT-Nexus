@@ -73,7 +73,7 @@ export function formatFilters(filters: string[]) {
   return filters.map(filter => filter.replace(/[\\,]/g, '\\$&')).join('\n');
 }
 
-function parseFilters(value: string) {
+export function parseFilters(value: string) {
   // Preserve commas in existing topics while accepting legacy comma-separated lists.
   const filters = new Set<string>();
   let topic = '';

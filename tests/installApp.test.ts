@@ -40,6 +40,21 @@ test('a local update replaces the entire bundle and shortcut while keeping user 
   assert.equal(readFileSync(data, 'utf8'), 'message');
 });
 
+test('a marked legacy installation can be upgraded in place', t => {
+  const { app, launcher, executable, install } = fixture(t);
+  const resources = join(app, 'resources');
+  mkdirSync(resources, { recursive: true });
+  writeFileSync(join(resources, 'mqtt-nexus-local.id'), 'com.mqtt-nexus.app');
+  writeFileSync(join(resources, 'app.asar'), 'legacy');
+  writeFileSync(executable, 'legacy');
+  writeFileSync(launcher, '[Desktop Entry]\nStartupWMClass=MQTT-Nexus\nX-MQTT-Nexus-Local=true\n');
+
+  assert.equal(install('native'), true);
+  assert.equal(readFileSync(executable, 'utf8'), 'native');
+  assert.equal(existsSync(join(resources, 'app.asar')), false);
+  assert.match(readFileSync(launcher, 'utf8'), /^StartupWMClass=com\.mqtt-nexus\.app$/m);
+});
+
 test('failure to replace the launcher restores the previous application', t => {
   const { executable, launcher, install } = fixture(t);
   install('v1');

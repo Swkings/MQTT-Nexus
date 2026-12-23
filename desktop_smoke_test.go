@@ -52,8 +52,15 @@ func TestDesktopSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	brokers := fmt.Sprintf(`[{"id":"loop","name":"Loopback","clientId":"desktop-test","protocol":"mqtt","host":"127.0.0.1","port":%d,"path":"/","subscriptions":["nexus/smoke"]}]`, listener.Addr().(*net.TCPAddr).Port)
-	if err := prefs.Set(map[string]string{"mqtt_brokers": brokers}); err != nil {
+	brokers := fmt.Sprintf(`[{
+		"id":"loop","name":"Loopback","clientId":"desktop-test","protocol":"mqtt",
+		"host":"127.0.0.1","port":%d,"path":"/",
+		"subscriptions":["/#","#","/nexus/initial"],"favoriteTopics":["#"]
+	}]`, listener.Addr().(*net.TCPAddr).Port)
+	if err := prefs.Set(map[string]string{
+		"mqtt_brokers":               brokers,
+		"mqtt_saved_topic_templates": `[{"id":"narrow","alias":"Narrow","topics":["/nexus/+","other/#"]}]`,
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,6 +69,13 @@ func TestDesktopSmoke(t *testing.T) {
 	mainThread <- func() {
 		app, window := newDesktop(dir, fmt.Sprintf("com.mqtt-nexus.test%d", os.Getpid()))
 		result := make(chan string, 2)
+		manual := make(chan struct{})
+		drop := make(chan struct{})
+		app.Event.On("smoke:manual", func(*application.CustomEvent) {
+			close(manual)
+			app.Event.Emit("smoke:ready")
+		})
+		app.Event.On("smoke:drop", func(*application.CustomEvent) { close(drop) })
 		app.Event.On("smoke:result", func(event *application.CustomEvent) {
 			result <- fmt.Sprint(event.Data)
 		})
@@ -70,19 +84,32 @@ func TestDesktopSmoke(t *testing.T) {
 			window.ExecJS(exerciseUI)
 		})
 		go func() {
-			if err := echoMQTT(listener); err != nil {
+			if err := echoMQTT(listener, manual, drop); err != nil {
 				result <- err.Error()
+				return
 			}
+			result <- "ok"
 		}()
 		go func() {
-			select {
-			case <-app.Context().Done():
-				return
-			case message := <-result:
-				completed <- message
-			case <-time.After(30 * time.Second):
-				completed <- "no result from Wails WebView within 30 seconds"
+			// Both the WebView and the broker must finish their assertions.
+			deadline := time.After(30 * time.Second)
+			for range 2 {
+				select {
+				case <-app.Context().Done():
+					return
+				case message := <-result:
+					if message != "ok" {
+						completed <- message
+						app.Quit()
+						return
+					}
+				case <-deadline:
+					completed <- "Wails WebView or MQTT broker timed out"
+					app.Quit()
+					return
+				}
 			}
+			completed <- "ok"
 			app.Quit()
 		}()
 		finished <- app.Run()
@@ -109,34 +136,85 @@ func TestDesktopSmoke(t *testing.T) {
 	}
 }
 
-// A single loopback client using MQTT 3.1.1. Confirm its subscription and deliver
-// the actual bytes published by the WebView back to the desktop receiver.
-func echoMQTT(listener net.Listener) error {
-	conn, err := listener.Accept()
+// Exercise initial login, a network drop, applying a template while connected
+// and a subsequent manual reconnect with the saved filters.
+func echoMQTT(listener net.Listener, manual, drop <-chan struct{}) error {
+	for _, probe := range []string{"/outside", "/nexus/initial", "other/check", ""} {
+		conn, err := listener.Accept()
+		if err != nil {
+			return err
+		}
+		err = checkSession(conn, manual, drop, probe)
+		conn.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkSession(conn net.Conn, manual, drop <-chan struct{}, probe string) error {
+	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	packet, err := packets.ReadPacket(conn)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	login, ok := packet.(*packets.ConnectPacket)
+	if !ok || !login.CleanSession || login.ProtocolVersion != 4 || login.ClientIdentifier != "desktop-test" {
+		return fmt.Errorf("expected a clean MQTT 3.1.1 connection, got %v", packet)
+	}
+	if _, err = conn.Write([]byte{0x20, 2, 0, 0}); err != nil {
+		return err
+	}
+	pending := map[string]bool{"/nexus/+": true, "other/#": true}
+	if probe == "/outside" {
+		pending = map[string]bool{"/nexus/initial": true, "/#": true}
+	} else if probe == "/nexus/initial" {
+		pending = map[string]bool{"/nexus/initial": true}
+	}
+	published := false
 	for {
 		packet, err := packets.ReadPacket(conn)
 		if err != nil {
 			return err
 		}
 		switch p := packet.(type) {
-		case *packets.ConnectPacket:
-			_, err = conn.Write([]byte{0x20, 2, 0, 0})
 		case *packets.SubscribePacket:
-			if len(p.Topics) != 1 || p.Topics[0] != "nexus/smoke" {
-				return fmt.Errorf("unexpected subscription %v", p.Topics)
+			if len(p.Topics) != 1 || !pending[p.Topics[0]] {
+				return fmt.Errorf("unexpected subscription %v, pending %v", p.Topics, pending)
 			}
+			if p.Topics[0] == "/#" {
+				select {
+				case <-manual:
+				default:
+					return fmt.Errorf("received /# before the user enabled it")
+				}
+			}
+			delete(pending, p.Topics[0])
 			_, err = conn.Write([]byte{0x90, 3, byte(p.MessageID >> 8), byte(p.MessageID), 0})
+			if err == nil && len(pending) == 0 && probe != "" {
+				message := packets.NewControlPacket(packets.Publish).(*packets.PublishPacket)
+				message.TopicName, message.Payload = probe, []byte("probe "+probe)
+				err = message.Write(conn)
+				if err == nil && probe == "/outside" {
+					select {
+					case <-drop:
+						return nil
+					case <-time.After(10 * time.Second):
+						return fmt.Errorf("WebView did not receive the wildcard probe")
+					}
+				}
+			}
 		case *packets.PublishPacket:
-			if p.TopicName != "nexus/smoke" || p.Qos != 0 || string(p.Payload) != "烟雾测试" {
+			if probe != "" || len(pending) != 0 || published || p.TopicName != "/nexus/smoke" || p.Qos != 0 || string(p.Payload) != "烟雾测试" {
 				return fmt.Errorf("unexpected publish packet %v", p)
 			}
+			published = true
 			err = p.Write(conn)
 		case *packets.DisconnectPacket:
+			if len(pending) != 0 || probe == "" && !published {
+				return fmt.Errorf("incomplete session, pending %v, published %t", pending, published)
+			}
 			return nil
 		default:
 			return fmt.Errorf("unexpected packet %T", packet)

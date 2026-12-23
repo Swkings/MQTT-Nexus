@@ -1,6 +1,16 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { brokerDraft, changeProtocol, parseBroker, parseHost, parseLibraryItem } from '../src/lib/brokerForm';
+import { brokerDraft, changeProtocol, formatFilters, parseBroker, parseHost, parseLibraryItem } from '../src/lib/brokerForm';
+import { subscriptionPlan } from '../src/lib/topics';
+
+test('a template replaces an existing wildcard and retains exact topic names', () => {
+  const topics = ['/room/+/temp', 'alarm/#', 'plant/zone,1', '/a\\b'];
+  const draft = { ...brokerDraft(null, true), name: 'Local', topics: '/#' };
+  const saved = parseBroker({ ...draft, topics: formatFilters(topics) });
+  assert.ok('value' in saved);
+  assert.deepEqual(saved.value.subscriptions, topics);
+  assert.deepEqual(subscriptionPlan(saved.value.subscriptions).automatic, topics);
+});
 
 test('new brokers have usable defaults for the runtime and protocol', () => {
   const web = brokerDraft(null, false);

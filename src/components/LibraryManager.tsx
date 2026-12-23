@@ -4,7 +4,7 @@ import type { SavedCredential, SavedHost, SavedTopicTemplate } from '../types';
 import { formatFilters, parseLibraryItem, type LibraryDraft, type LibraryItem, type LibraryKind } from '../lib/brokerForm';
 import { cn } from '../lib/utils';
 import { FormDialog } from './FormDialog';
-import { fieldClass, labelClass, LibraryList, PasswordField } from './LibraryFields';
+import { fieldClass, labelClass, LibraryList, PasswordField, TopicFilters } from './LibraryFields';
 
 interface LibraryManagerProps {
   isOpen: boolean;
@@ -99,7 +99,7 @@ function LibraryEditor({ onClose, hosts, setHosts, credentials, setCredentials, 
   }
 
   return (
-    <FormDialog title="Library Manager" icon={Library} onClose={onClose} className="max-w-2xl">
+    <FormDialog title="Library manager" icon={Library} onClose={onClose} className="max-w-3xl">
       <div
         role="tablist"
         aria-label="Library categories"
@@ -178,17 +178,12 @@ function LibraryEditor({ onClose, hosts, setHosts, credentials, setCredentials, 
             </>
           )}
           {tab === 'topics' && (
-            <label className={labelClass}>
-              Topic filters
-              <textarea
-                name="topics"
-                className={cn(fieldClass, 'min-h-24 font-mono')}
-                value={draft.topics ?? ''}
-                onChange={event => replaceDraft({ ...draft, topics: event.target.value })}
-                placeholder={'#\nfactory/+/status'}
-                spellCheck={false}
-              />
-            </label>
+            <TopicFilters
+              id="template-topics"
+              label="Topic filters"
+              value={draft.topics ?? ''}
+              onChange={topics => replaceDraft({ ...draft, topics })}
+            />
           )}
           {error && <p role="alert" className="text-xs text-(--danger)">{error}</p>}
           <div className="flex flex-wrap items-center gap-2 pt-1">

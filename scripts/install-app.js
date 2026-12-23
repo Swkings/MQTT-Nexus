@@ -92,7 +92,7 @@ function verifyApp(app, paths) {
   const isFile = file => lstatSync(file, { throwIfNoEntry: false })?.isFile();
   if (!lstatSync(app).isDirectory() || !isFile(id) || readFileSync(id, 'utf8') !== appID
       || !isFile(join(app, paths.executable))) {
-    throw new Error(`Expected an installation managed by task install:app at ${app}.`);
+    throw new Error(`Expected an installation managed by task install at ${app}.`);
   }
 }
 

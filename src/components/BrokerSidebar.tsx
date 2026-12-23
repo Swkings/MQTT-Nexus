@@ -17,6 +17,7 @@ interface BrokerSidebarProps {
   onSelect: (broker: BrokerConfig) => void;
   onAdd: () => void;
   onEdit: (broker: BrokerConfig) => void;
+  onTemplates: () => void;
   onOpenLibrary: () => void;
   onExportConfig: () => void;
   onImportConfig: (file: File) => Promise<void>;
@@ -56,7 +57,7 @@ function CheckUpdates({ notify }: { notify: Notify }) {
 }
 
 export function BrokerSidebar({
-  brokers, session, onSelect, onAdd, onEdit, onOpenLibrary, onExportConfig, onImportConfig, notify,
+  brokers, session, onSelect, onAdd, onEdit, onTemplates, onOpenLibrary, onExportConfig, onImportConfig, notify,
 }: BrokerSidebarProps) {
   const confirm = useConfirm();
   const [search, setSearch] = useState('');
@@ -69,12 +70,12 @@ export function BrokerSidebar({
 
   return (
     <>
-      <section className={cn('flex min-h-0 flex-col', active ? 'max-h-[44%] min-h-[158px] flex-auto' : 'flex-1')}>
-        <header className="flex items-center gap-2 px-4 py-3">
-          <h2 className="text-sm font-semibold">Brokers</h2>
+      <section className="flex min-h-0 flex-1 flex-col">
+        <header className="nx-panel-heading">
+          <h2>Brokers</h2>
           <span className="nx-count">{brokers.length}</span>
-          <button type="button" onClick={onAdd} className="nx-icon -mr-1.5 ml-auto" title="Add broker" aria-label="Add broker">
-            <Plus size={18} />
+          <button type="button" onClick={onAdd} className="nx-icon ml-auto h-7 w-auto gap-1 bg-(--accent-soft) px-2 text-xs text-(--accent)" title="Add broker" aria-label="Add broker">
+            <Plus size={15} /> Add
           </button>
         </header>
         <SearchField label="Search brokers" value={search} onChange={setSearch} />
@@ -90,12 +91,12 @@ export function BrokerSidebar({
             const url = brokerUrl(broker);
             return (
               <li key={broker.id} className={cn(
-                'group relative flex items-center rounded-lg',
-                selected ? 'bg-(--accent-soft)' : 'hover:bg-(--bg-tertiary)',
+                'group relative flex items-center rounded-lg border',
+                selected ? 'border-(--accent)/25 bg-(--accent-soft)' : 'border-transparent hover:bg-(--bg-tertiary)',
               )}>
                 <button
                   onClick={() => onSelect(broker)}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-2.5 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-2 text-left"
                   aria-label={`${action} ${broker.name}`}
                   title={`${action} ${broker.name}\n${url}`}
                 >
@@ -111,10 +112,10 @@ export function BrokerSidebar({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate pr-14 text-[13px] font-semibold">{broker.name}</span>
-                    <span className="mt-0.5 block truncate font-mono text-[11px] text-(--text-secondary)">{url}</span>
+                    <span className="mt-0.5 block truncate font-mono text-xs tracking-tight text-(--text-secondary)">{url}</span>
                   </span>
                 </button>
-                <div className="row-actions absolute right-1 top-1 flex">
+                <div className="row-actions absolute right-1 top-0.5 flex">
                   <button className="nx-icon size-7" title="Edit broker" aria-label={`Edit ${broker.name}`} onClick={() => onEdit(broker)}>
                     <Pencil size={13} />
                   </button>
@@ -136,7 +137,7 @@ export function BrokerSidebar({
           })}
         </ul>
       </section>
-      {active && <SubscriptionPanel key={active.id} {...session} />}
+      {active && <SubscriptionPanel {...session} onTemplates={onTemplates} />}
       <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-1 border-t px-2 py-2.5">
         <button className="nx-icon mr-auto w-auto gap-1.5 px-1.5" onClick={onOpenLibrary} title="Manage saved libraries">
           <Library size={16} /> Library

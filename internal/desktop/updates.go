@@ -25,7 +25,7 @@ const releases = "https://github.com/Swkings/MQTT-Nexus/releases/latest"
 
 func (s *Service) CheckForUpdates(ctx context.Context) (Update, error) {
 	if s.local {
-		return Update{Status: "unavailable", Message: "Update this local build with task update:app in the project directory."}, nil
+		return Update{Status: "unavailable", Message: "Update this local build with task install in the project directory."}, nil
 	}
 	if s.version == "" {
 		return Update{Status: "unavailable", Message: "Update checks are available in packaged desktop builds."}, nil

@@ -31,11 +31,22 @@ test('URL-only brokers migrate with protocol-specific defaults and honor explici
   assert.equal(restored.password, 'p@ss');
   assert.equal(restored.username, 'guest');
   assert.deepEqual(restored.favoriteTopics, ['room/#']);
+  assert.deepEqual(restored.subscriptions, []);
   assert.ok(restored.clientId);
   const [edited] = parseBrokers([{ ...restored, url: legacy.url, host: 'other', port: 1888 }]);
   assert.equal(brokerUrl(edited), 'mqtts://other:1888');
   const [ws] = parseBrokers([{ ...legacy, url: 'wss://[::1]/mqtt?env=dev' }]);
   assert.equal(brokerUrl(ws), 'wss://[::1]:443/mqtt?env=dev');
+});
+
+test('only explicitly saved subscriptions are restored, separately from favorites and templates', () => {
+  const legacy = { id: 'a', name: 'A', url: 'mqtt://localhost', favoriteTopics: ['/#', '#'] };
+  for (const subscriptions of [undefined, [], ['/line/+/status', 'other/#'], ['/#'], ['#']]) {
+    const data = { ...backup.data, brokers: [{ ...legacy, subscriptions }] };
+    const [restored] = parseBackup({ ...backup, data }).brokers;
+    assert.deepEqual(restored.subscriptions, subscriptions ?? []);
+    assert.deepEqual(restored.favoriteTopics, ['/#', '#']);
+  }
 });
 
 test('validation rejects malformed connections, duplicate IDs and invalid templates before replacing data', () => {

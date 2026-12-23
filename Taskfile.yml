@@ -57,9 +57,9 @@ tasks:
       - task: package
         vars: {GOOS: darwin}
 
-  install:app:
+  install:
     desc: Build this checkout and install or update the desktop app for the current user
-    aliases: ['update:app']
+    aliases: ['install:app', 'update:app']
     cmds:
       - node scripts/install-app.js
 

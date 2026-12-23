@@ -1,4 +1,4 @@
-import { History, MessagesSquare, Moon, Network, PanelLeft, Power, Send, Sun } from 'lucide-react';
+import { Activity, History, MessagesSquare, Moon, Network, PanelLeft, Power, Send, Sun } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import type { BrokerSession } from '../hooks/useBrokerSession';
 import { cn } from '../lib/utils';
@@ -32,8 +32,15 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
   }[status];
 
   return (
-    <header className="flex h-12 shrink-0 items-center border-b bg-(--bg-secondary) px-2 sm:px-3">
-      <div className={cn('mr-1 flex gap-0.5 sm:mr-3', desktop?.platform === 'darwin' && 'pl-[72px]')}>
+    <header className="flex h-[54px] shrink-0 items-center border-b bg-(--bg-secondary) pr-2 sm:pr-3">
+      <div className={cn('flex h-full items-center gap-1 border-r px-2 min-[880px]:w-(--sidebar-width) min-[880px]:pr-3',
+        desktop?.platform === 'darwin' ? 'pl-[78px]' : 'min-[880px]:pl-4')}>
+        <div className="mr-auto hidden items-center gap-2 text-[15px] font-semibold tracking-tight min-[880px]:flex">
+          <span className="grid size-7 place-items-center rounded-lg bg-(--action) text-(--action-text)">
+            <Activity size={19} strokeWidth={2.4} />
+          </span>
+          <span className={cn(desktop?.platform === 'darwin' && 'max-[1250px]:hidden')}>MQTT Nexus</span>
+        </div>
         <button
           className="nx-icon aria-expanded:bg-(--bg-tertiary) aria-expanded:text-(--text-primary)"
           aria-expanded={showBrokers}
@@ -53,13 +60,13 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
           <Network size={17} />
         </button>
       </div>
-      <span className="mr-2 hidden h-5 border-l sm:block" />
-      <nav aria-label="Workspace" className="flex h-full items-center">
+      <nav aria-label="Workspace" className="flex h-full items-center gap-1 px-1 sm:px-3">
         {tabs.map(tab => (
           <button
             key={tab.view}
             className="nx-nav"
             title={tab.label}
+            aria-label={tab.label}
             aria-pressed={view === tab.view}
             onClick={() => onView(tab.view)}
           >
@@ -70,11 +77,12 @@ export function Toolbar({ session, view, onView, showBrokers, showTopics, toggle
       </nav>
       <div className="ml-auto flex min-w-0 items-center justify-end gap-1 pl-1 sm:gap-2">
         <div role="status" title={active ? `${active.name} · ${statusLabel}` : statusLabel}
-          className="flex min-w-0 items-center gap-2 text-xs text-(--text-secondary)">
+          className="flex min-w-0 items-center gap-2 text-xs font-medium text-(--text-secondary)">
           <span className={cn('size-[7px] shrink-0 rounded-full',
             status === 'connected' ? 'bg-(--success)' : status === 'connecting' ? 'bg-(--warning)' :
             status === 'error' ? 'bg-(--danger)' : 'bg-(--text-tertiary)')} />
-          <span className="hidden truncate min-[560px]:block">{active && session.connected ? active.name : statusLabel}</span>
+          <span className="truncate max-[680px]:sr-only">{statusLabel}</span>
+          {active && <span className="hidden max-w-[17vw] truncate border-l pl-2 text-(--text-primary) min-[1040px]:block">{active.name}</span>}
         </div>
         {active && (
           <button className="nx-icon" onClick={() => select(active)} title={powerLabel} aria-label={powerLabel}>

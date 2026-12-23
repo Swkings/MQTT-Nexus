@@ -8,6 +8,23 @@ export function isValidTopicFilter(filter: string) {
   );
 }
 
+// Root wildcards remain editable and selectable, but never activate on CONNACK or a star.
+export function requiresManualSubscription(filter: string) {
+  return filter === '#' || filter === '/#';
+}
+
+export function subscriptionPlan(saved: string[] = []) {
+  const automatic: string[] = [];
+  const manual: string[] = [];
+  const invalid: string[] = [];
+  for (const filter of new Set(saved)) {
+    if (!isValidTopicFilter(filter)) invalid.push(filter);
+    else if (requiresManualSubscription(filter)) manual.push(filter);
+    else automatic.push(filter);
+  }
+  return { automatic, manual, invalid };
+}
+
 export function matchesTopicFilter(filter: string, topic: string) {
   const levels = filter.split('/');
   const parts = topic.split('/');

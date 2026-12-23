@@ -5,8 +5,24 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { TopicTree } from '../src/components/TopicTree';
 import {
   buildTopicTree, isValidPublishTopic, isValidTopicFilter, matchesTopicFilter, publishTopics,
-  scrollToTopic, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows,
+  requiresManualSubscription, scrollToTopic, subscriptionPlan, TOPIC_ROW_HEIGHT, topicWindow, visibleTopicRows,
 } from '../src/lib/topics';
+
+test('connection and reconnect never restore root wildcards, including a template with only /#', () => {
+  assert.deepEqual(subscriptionPlan(['/#']), { automatic: [], manual: ['/#'], invalid: [] });
+  const mixed = ['/#', '/factory/+/rpm', '#', 'room/#', '/factory/+/rpm', '$SYS/#', 'bad/#/path'];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(subscriptionPlan(mixed), {
+      automatic: ['/factory/+/rpm', 'room/#', '$SYS/#'],
+      manual: ['/#', '#'],
+      invalid: ['bad/#/path'],
+    });
+  }
+  assert.deepEqual(subscriptionPlan(), { automatic: [], manual: [], invalid: [] });
+  assert.ok(requiresManualSubscription('#'));
+  assert.ok(requiresManualSubscription('/#'));
+  assert.equal(requiresManualSubscription('factory/#'), false);
+});
 
 test('filters permit whole-level wildcards and empty levels, publish targets do not allow wildcards', () => {
   for (const name of ['a', '/room//', '空调/状态', 'constructor', '__proto__', 'x,y']) {

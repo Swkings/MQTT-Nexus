@@ -29,7 +29,9 @@
 ### Workspace
 
 - Use the two buttons at the top left to show or hide **Brokers** and **Topic tree**. On smaller screens, the panels open over the workspace.
-- **Subscriptions** shows confirmed filters and favorites. Use the checkbox to subscribe or unsubscribe. A star saves a favorite and subscribes when connected. Removing the star keeps the subscription active.
+- **Subscriptions** shows confirmed filters and favorites. Select a template in the broker editor to replace its filters. Saving a changed list reconnects an active broker and clears the previous live view. Saved history stays on disk.
+- Drag the divider above **Subscriptions** or focus it and use the arrow keys to resize the panel up to half the sidebar. Double-click the divider to reset. Click the heading to collapse or restore it without changing subscriptions.
+- **Manual filters** `#` and `/#` stay unchecked on every connection and reconnect, including when a template contains them. Check the filter to enable it for this session. Adding a star never activates these two filters. Scoped filters such as `factory/#` and `/device/+/status` still restore automatically. Starring a scoped filter also subscribes when connected.
 - **All topics** shows messages from all subscriptions. Select a topic to compare payloads, filter JSON fields, monitor charts or generate data structures. Pausing the **Recent** panel keeps the latest message and charts live.
 - **Publish** keeps the draft when switching tabs on the same broker. It subscribes to the target before sending if no active filter covers it. Switching brokers clears the draft and the live view.
 
@@ -108,12 +110,12 @@ The last command needs a graphical session. It opens a Wails window with a tempo
 | `npm run build` | Standalone Vite build in `dist/` |
 | `npm run desktop:build` or `wails3 build` | Native program with the compiled React assets embedded |
 | `npm run desktop:package` or `wails3 package` | Native program and installation packages in `release/` |
-| `task install:app` or `task update:app` | Install or update the current checkout for this user |
+| `task install` | Build and install or update the desktop app for the current user. The aliases `task install:app` and `task update:app` still work. |
 | `npm run release:upload -- --dry-run` | Preview release files without contacting GitHub |
 
 On Linux the native program is `release/mqtt-nexus`. Packaging produces DEB and RPM files. Add `-- --appimage` to the npm package command for an AppImage. On Windows, packaging builds a portable executable and an NSIS installer. On macOS it creates an app bundle, ZIP and DMG. See [installation instructions](docs/INSTALL.md) for signing and build tools.
 
-Packaged builds check GitHub Releases when you click **Check for updates**. If a newer version is available the app opens its download page for manual installation. The previous auto-installer and update metadata are no longer used. For user-level source installations, update the checkout and run `task update:app`. Desktop errors are logged to `~/.mqtt-nexus/main.log`.
+Packaged builds check GitHub Releases when you click **Check for updates**. If a newer version is available the app opens its download page for manual installation. The previous auto-installer and update metadata are no longer used. For user-level source installations, close the app, update the checkout and run `task install`. Desktop errors are logged to `~/.mqtt-nexus/main.log`.
 
 The upload command requires an authenticated GitHub CLI. After reviewing the dry run, `npm run release:upload` creates a missing release or replaces matching assets on the release for the version in `package.json`. No build or installation command publishes anything.
 

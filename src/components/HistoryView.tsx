@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronLeft, ChevronRight, Inbox, LoaderCircle, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, History, LoaderCircle, Search, SearchX, X } from 'lucide-react';
 import type { HistoryCursor, HistoryPage, HistoryQuery } from '../../shared/history';
 import type { BrokerConfig } from '../types';
 import { historyRange } from '../lib/historyRange';
 import { messageStorage } from '../lib/messageStorage';
 import { isValidPublishTopic } from '../lib/topics';
 import { fieldClass, labelClass } from './LibraryFields';
-import { MessageCard } from './MessageCard';
+import { EmptyMessages, MessageCard } from './MessageCard';
 
 interface HistoryViewProps {
   brokers: BrokerConfig[];
@@ -90,7 +90,7 @@ function TopicInput({ brokerId, value, onChange }: TopicInputProps) {
         autoComplete="off"
         spellCheck={false}
         placeholder="devices/sensor/temperature"
-        className={fieldClass + ' font-mono'}
+        className={fieldClass + ' h-9 font-mono'}
         value={value}
         required
         aria-autocomplete="list"
@@ -222,19 +222,20 @@ export function HistoryView({ brokers, brokerId, topic, selectionId }: HistoryVi
   }
 
   return (
-    <section className="@container/history flex h-full min-h-0 flex-col overflow-y-auto bg-(--bg-primary)" aria-label="Message history">
+    <section className="@container/history flex h-full min-h-0 min-w-0 flex-col overflow-y-auto bg-(--bg-primary)" aria-label="Message history">
       <form
+        aria-label="Search saved messages"
         className="shrink-0 border-b bg-(--bg-secondary) p-3 @[640px]/history:px-4"
         onSubmit={event => { event.preventDefault(); if (!pending) void search(); }}
       >
-        <div className="grid gap-3 @[1060px]/history:grid-cols-[minmax(0,1fr)_minmax(590px,1.2fr)]">
-          <div className="grid min-w-0 gap-3 @[450px]/history:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid grid-cols-1 gap-3 @[1060px]/history:grid-cols-[minmax(0,1fr)_minmax(590px,1.2fr)]">
+          <div className="grid min-w-0 grid-cols-1 gap-3 @[450px]/history:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <label className={labelClass}>
               Broker
               <select
                 id="history-broker"
                 title={selected && `${selected.name} · ${selected.host}:${selected.port}`}
-                className={fieldClass}
+                className={fieldClass + ' h-9 truncate py-0'}
                 value={filters.brokerId}
                 disabled={!brokers.length}
                 onChange={event => {
@@ -252,14 +253,14 @@ export function HistoryView({ brokers, brokerId, topic, selectionId }: HistoryVi
             </label>
             <TopicInput brokerId={filters.brokerId} value={filters.topic} onChange={topic => update({ topic })} />
           </div>
-          <div className="grid min-w-0 items-end gap-3 @[510px]/history:grid-cols-2 @[650px]/history:grid-cols-[1fr_1fr_auto]">
+          <div className="grid min-w-0 grid-cols-1 items-end gap-3 @[510px]/history:grid-cols-2 @[650px]/history:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             <label className={labelClass} title={localZone}>
               From (local time)
               <input
                 id="history-from"
                 type="datetime-local"
                 step="1"
-                className={fieldClass}
+                className={fieldClass + ' h-9 px-2 py-0 tabular-nums'}
                 value={filters.from}
                 onChange={event => update({ from: event.target.value })}
               />
@@ -270,7 +271,7 @@ export function HistoryView({ brokers, brokerId, topic, selectionId }: HistoryVi
                 id="history-to"
                 type="datetime-local"
                 step="1"
-                className={fieldClass}
+                className={fieldClass + ' h-9 px-2 py-0 tabular-nums'}
                 value={filters.to}
                 onChange={event => update({ to: event.target.value })}
               />
@@ -294,7 +295,7 @@ export function HistoryView({ brokers, brokerId, topic, selectionId }: HistoryVi
         </div>
       </form>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs text-(--text-secondary)">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs text-(--text-secondary) @[640px]/history:px-4">
         <label className="flex items-center gap-2">
           <span className="hidden @[440px]/history:inline">Per page</span>
           <select
@@ -316,8 +317,8 @@ export function HistoryView({ brokers, brokerId, topic, selectionId }: HistoryVi
             Clear dates
           </button>
         )}
-        <div className="ml-auto flex items-center gap-1">
-          <span className="mr-2 hidden tabular-nums @[440px]/history:inline">
+        <div role="group" aria-label="History pages" className="ml-auto flex items-center gap-1 whitespace-nowrap">
+          <span aria-live="polite" className="mr-2 hidden tabular-nums @[480px]/history:inline">
             {page && `${count} ${count === 1 ? 'message' : 'messages'}`}
           </span>
           <button
@@ -330,7 +331,7 @@ export function HistoryView({ brokers, brokerId, topic, selectionId }: HistoryVi
           >
             <ChevronLeft size={16} />
           </button>
-          <span className="px-1 tabular-nums">Page {previous.length + 1}</span>
+          <span className="px-1 font-medium tabular-nums text-(--text-primary)">Page {previous.length + 1}</span>
           <button
             type="button"
             className="nx-icon"
@@ -354,15 +355,13 @@ export function HistoryView({ brokers, brokerId, topic, selectionId }: HistoryVi
       <div ref={results} aria-busy={pending} className="@container/feed min-h-40 flex-1 overflow-auto">
         {messages.map(message => <MessageCard key={message.id} message={message} showDate />)}
         {!count && !pending && !error && (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-[13px] text-(--text-secondary)">
-            <Inbox size={24} />
-            <h3 className="font-medium text-(--text-primary)">{page ? 'No matching messages' : 'Search saved messages'}</h3>
-            <p className="max-w-sm">
+          <EmptyMessages icon={page ? SearchX : History} title={page ? 'No matching messages' : 'Search saved messages'}>
+            <p>
               {!brokers.length ? 'Save a broker before searching its history.' : page
                 ? 'Check the exact topic or widen the time range.'
                 : 'Choose a broker and enter a topic. Leave either date blank for an open time range.'}
             </p>
-          </div>
+          </EmptyMessages>
         )}
       </div>
     </section>

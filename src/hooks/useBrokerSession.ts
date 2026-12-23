@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { brokerUrl } from '../lib/config';
-import { isValidTopicFilter, matchesTopicFilter } from '../lib/topics';
+import { isValidPublishTopic, matchesTopicFilter, requiresManualSubscription, subscriptionPlan } from '../lib/topics';
 import type { BrokerConfig } from '../types';
 import type { Notify } from './useConfig';
 import { useMqtt } from './useMqtt';
@@ -56,8 +56,19 @@ export function useBrokerSession(
     if ('id' in data) {
       setBrokers(prev => prev.map(broker => broker.id === data.id ? { ...broker, ...data } : broker));
       if (active && active.id === data.id) {
+        const before = active.subscriptions ?? [];
+        const after = data.subscriptions ?? [];
+        const sameEndpoint = brokerUrl(active) === brokerUrl(data);
+        const changed = before.length !== after.length || before.some((filter, i) => filter !== after[i]);
+        if (sameEndpoint && (changed || subscriptions.some(requiresManualSubscription))) {
+          // Only reset the live view. Keep disk history and the publish draft.
+          session.current++;
+          mqtt.disconnect();
+          mqtt.clearMessages();
+          mqtt.setSelectedTopic(null);
+        }
         if (live) connect(data);
-        else if (brokerUrl(active) !== brokerUrl(data)) reset();
+        else if (!sameEndpoint) reset();
       }
     } else {
       const id = Math.random().toString(36).slice(2, 11);
@@ -82,7 +93,9 @@ export function useBrokerSession(
     try {
       if (enable) await subscribe(topic, qos);
       else await unsubscribe(topic);
-      if (generation === session.current) updateTopic('subscriptions', topic, enable);
+      if (generation === session.current && (enable || !requiresManualSubscription(topic))) {
+        updateTopic('subscriptions', topic, enable);
+      }
     } finally {
       if (generation === session.current) setPending(prev => toggleItem(prev, topic, false));
     }
@@ -111,13 +124,12 @@ export function useBrokerSession(
     if (!active || restored.current === subscribe) return;
     restored.current = subscribe;
     const generation = session.current;
-    const saved = active.subscriptions ?? [];
-    const filters = saved.filter(isValidTopicFilter);
-    if (filters.length !== saved.length) {
+    const { automatic, invalid } = subscriptionPlan(active.subscriptions);
+    if (invalid.length) {
       notify({ type: 'error', message: 'Skipped invalid subscriptions. Edit the broker to fix its topic filters.' });
     }
-    setPending(filters);
-    for (const topic of filters) {
+    setPending(automatic);
+    for (const topic of automatic) {
       void subscribe(topic, 2).catch(error => {
         if (generation === session.current) notify({ type: 'error', message: `Could not restore ${topic}. ${error.message}` });
       }).finally(() => {
@@ -129,12 +141,13 @@ export function useBrokerSession(
   function favorite(topic: string) {
     const add = !active?.favoriteTopics?.includes(topic);
     updateTopic('favoriteTopics', topic, add);
-    if (add && connected && !subscriptions.includes(topic) && !pending.includes(topic)) {
+    if (add && connected && !requiresManualSubscription(topic) && !subscriptions.includes(topic) && !pending.includes(topic)) {
       void toggleSubscription(topic);
     }
   }
 
   async function publishMessage(topic: string, message: string, qos: 0 | 1 | 2) {
+    if (!isValidPublishTopic(topic)) throw new Error('Invalid MQTT publish topic');
     if (!subscriptions.some(filter => matchesTopicFilter(filter, topic))) {
       await changeSubscription(topic, true, qos);
     }

@@ -18,7 +18,7 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { cn } from './lib/utils';
 import type { BrokerConfig } from './types';
 
-type Modal = { kind: 'broker'; broker?: BrokerConfig } | { kind: 'library' };
+type Modal = { kind: 'broker'; broker?: BrokerConfig; templates?: boolean } | { kind: 'library' };
 
 export default function App() {
   const [notice, notify] = useState<Notice | null>(null);
@@ -72,6 +72,7 @@ export default function App() {
               onSelect={selectBroker}
               onAdd={addBroker}
               onEdit={broker => setModal({ kind: 'broker', broker })}
+              onTemplates={() => setModal({ kind: 'broker', broker: session.active, templates: true })}
               onOpenLibrary={() => setModal({ kind: 'library' })}
               onExportConfig={config.exportConfig}
               onImportConfig={file => config.importConfig(file, () => {
@@ -88,7 +89,14 @@ export default function App() {
             view={view}
             onView={setView}
             panes={panes}
-            welcome={<Welcome brokers={brokers} onSelect={selectBroker} onAdd={addBroker} />}
+            welcome={
+              <Welcome
+                brokers={brokers}
+                onSelect={selectBroker}
+                onAdd={addBroker}
+                onEdit={broker => setModal({ kind: 'broker', broker })}
+              />
+            }
           />
         </main>
         {notice && (
@@ -102,6 +110,7 @@ export default function App() {
       <BrokerModal
         isOpen={modal?.kind === 'broker'}
         initialData={modal?.kind === 'broker' ? modal.broker : null}
+        openTemplates={modal?.kind === 'broker' && modal.templates}
         onClose={() => setModal(null)}
         onSave={session.saveBroker}
         savedHosts={config.savedHosts}

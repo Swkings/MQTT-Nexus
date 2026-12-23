@@ -117,7 +117,8 @@ const ExistingTopic = memo(function ExistingTopic({ target, onTarget, options }:
     return (
       <select
         id="publish-topic"
-        className="nx-input w-full font-mono"
+        className="nx-input h-9 w-full min-w-0 truncate py-0 font-mono"
+        title={target.existing}
         value={target.existing}
         onChange={event => onTarget({ ...target, existing: event.target.value })}
       >
@@ -137,7 +138,7 @@ const ExistingTopic = memo(function ExistingTopic({ target, onTarget, options }:
         aria-haspopup="listbox"
         aria-controls={open ? id : undefined}
         title={target.existing}
-        className="nx-input flex w-full items-center justify-between gap-2 font-mono"
+        className="nx-input flex h-9 w-full min-w-0 items-center justify-between gap-2 font-mono"
         onClick={() => setOpen(!open)}
         onKeyDown={event => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -198,21 +199,22 @@ export function PublishPanel({ session, visible, target, onTarget }: PublishProp
   }
 
   return (
-    <div className="@container/publish h-full">
+    <div className="@container/publish h-full min-w-0">
       <div className="flex h-full min-h-0 flex-col overflow-auto @[760px]/publish:flex-row">
         <form
+          aria-labelledby="publish-heading"
           onSubmit={submit}
           onChange={() => setFeedback(null)}
-          className="flex min-h-[368px] shrink-0 flex-col border-b bg-(--bg-secondary) @[760px]/publish:order-last @[760px]/publish:h-full @[760px]/publish:min-h-0 @[760px]/publish:w-[40%] @[760px]/publish:min-w-[340px] @[760px]/publish:border-b-0 @[760px]/publish:border-l"
+          className="@container/composer flex min-h-[368px] min-w-0 shrink-0 flex-col border-b bg-(--bg-secondary) @[760px]/publish:order-last @[760px]/publish:h-full @[760px]/publish:min-h-0 @[760px]/publish:w-[40%] @[760px]/publish:min-w-[340px] @[760px]/publish:border-b-0 @[760px]/publish:border-l"
         >
-          <h2 className="flex h-[49px] shrink-0 items-center gap-2 border-b px-4 text-sm font-semibold">
+          <h2 id="publish-heading" className="flex h-[49px] shrink-0 items-center gap-2 border-b px-3 text-sm font-semibold @[380px]/composer:px-4">
             <Send size={15} className="text-(--accent)" /> Publish message
           </h2>
-          <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
-            <div>
-              <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 @[380px]/composer:gap-4 @[380px]/composer:p-4">
+            <div className="min-w-0">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                 <label className="text-[13px] font-medium" htmlFor="publish-topic">Topic</label>
-                <div className="flex rounded-lg bg-(--bg-tertiary) p-0.5">
+                <div role="group" aria-label="Topic source" className="flex rounded-lg bg-(--bg-tertiary) p-0.5">
                   {['Existing', 'Custom'].map((name, index) => (
                     <button
                       key={name}
@@ -230,7 +232,9 @@ export function PublishPanel({ session, visible, target, onTarget }: PublishProp
               {custom ? (
                 <input
                   id="publish-topic"
-                  className="nx-input w-full font-mono"
+                  className="nx-input h-9 w-full min-w-0 font-mono"
+                  aria-invalid={!!topic && !valid}
+                  aria-describedby={topic && !valid ? 'publish-topic-error' : undefined}
                   placeholder="devices/device-1/command"
                   value={draft}
                   onChange={event => onTarget({ ...target, draft: event.target.value })}
@@ -239,22 +243,23 @@ export function PublishPanel({ session, visible, target, onTarget }: PublishProp
               ) : (
                 <ExistingTopic target={target} onTarget={onTarget} options={options} />
               )}
-              {topic && !valid && <p role="alert" className="mt-1.5 text-xs text-(--danger)">Enter a valid topic without + or #.</p>}
+              {topic && !valid && <p id="publish-topic-error" role="alert" className="mt-1.5 text-xs text-(--danger)">Enter a valid topic without + or #.</p>}
             </div>
-            <label className="flex min-h-32 flex-1 flex-col gap-2 text-[13px] font-medium" htmlFor="publish-message">
-              <span className="flex items-center justify-between">
-                Message payload
-                <span className="font-mono text-[11px] text-(--text-secondary)">{bytes} bytes</span>
-              </span>
+            <div className="flex min-h-32 min-w-0 flex-1 flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <label className="text-[13px] font-medium" htmlFor="publish-message">Message payload</label>
+                <span id="publish-size" className="font-mono text-xs tabular-nums text-(--text-secondary)">{bytes} bytes</span>
+              </div>
               <textarea
                 id="publish-message"
-                className="nx-input min-h-24 flex-1 resize-none font-mono font-normal leading-6"
+                aria-describedby="publish-size"
+                className="nx-input min-h-24 w-full min-w-0 flex-1 resize-none font-mono leading-6"
                 spellCheck={false}
                 value={payload}
                 onChange={event => setPayload(event.target.value)}
                 placeholder="Enter message payload"
               />
-            </label>
+            </div>
             {!connected && <p className="text-xs text-(--text-secondary)">Connect to a broker to publish.</p>}
             {feedback && (
               <p role="status" className={cn('flex gap-2 text-xs leading-5 wrap-anywhere',
@@ -263,10 +268,10 @@ export function PublishPanel({ session, visible, target, onTarget }: PublishProp
                 {feedback.message}
               </p>
             )}
-            <div className="flex items-center gap-2">
+            <div className="grid grid-cols-1 items-center gap-2 @[330px]/composer:grid-cols-[minmax(0,1fr)_auto]">
               <select
                 aria-label="Publish QoS"
-                className="nx-input h-9 min-w-0 flex-1 py-0 text-xs"
+                className="nx-input h-9 w-full min-w-0 py-0 pl-2 text-xs"
                 value={qos}
                 onChange={event => setQos(Number(event.target.value) as 0 | 1 | 2)}
               >

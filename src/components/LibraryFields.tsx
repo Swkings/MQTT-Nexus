@@ -1,11 +1,62 @@
-import { useId, useState } from 'react';
-import { Eye, EyeOff, Pencil, Trash2 } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+import { ArrowUpRight, Eye, EyeOff, Hand, Pencil, Trash2 } from 'lucide-react';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { cn } from '../lib/utils';
-import type { LibraryItem } from '../lib/brokerForm';
+import { parseFilters, type LibraryItem } from '../lib/brokerForm';
+import { subscriptionPlan } from '../lib/topics';
 
 export const labelClass = 'block min-w-0 text-xs font-medium text-(--text-secondary)';
 export const fieldClass = 'nx-input mt-1.5 block w-full min-w-0 font-normal';
+
+interface TopicFiltersProps {
+  id: string;
+  label: string;
+  action?: ReactNode;
+  template?: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+export function TopicFilters({ id, label, action, template, value, onChange }: TopicFiltersProps) {
+  const { automatic, manual } = subscriptionPlan(parseFilters(value));
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={id} className="text-[13px] font-semibold">{label}</label>
+        {action}
+      </div>
+      <textarea
+        id={id}
+        name="topics"
+        aria-describedby={id + '-hint'}
+        className="nx-input mt-2 block min-h-20 w-full font-mono leading-5"
+        rows={3}
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        spellCheck={false}
+        placeholder={'factory/+/status\nplant/line-1/#'}
+      />
+      <div id={id + '-hint'} className="mt-1.5 space-y-1 text-xs leading-5 text-(--text-secondary)">
+        <div className="flex flex-wrap justify-between gap-x-3">
+          {template ? (
+            <span role="status" className="min-w-0 truncate text-(--accent)" title={template}>
+              Save to apply “{template}”
+            </span>
+          ) : (
+            <span>One per line or comma-separated. Escape commas with <code>\,</code>.</span>
+          )}
+          <span className="font-medium tabular-nums">{automatic.length} automatic</span>
+        </div>
+        {manual.length > 0 && (
+          <p className="flex items-start gap-1.5 text-(--warning)">
+            <Hand size={14} className="mt-0.5 shrink-0" />
+            <span>Enable <code>{manual.join(', ')}</code> manually after connecting.</span>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function PasswordField({ value, onChange }: { value: string; onChange: (password: string) => void }) {
   const id = useId();
@@ -79,7 +130,9 @@ export function LibraryList({ items, onDelete, onSelect, editingId, action }: Li
                 <span className="block truncate text-[13px] font-medium">{item.alias}</span>
                 <span className="block truncate text-xs text-(--text-secondary)">{detail}</span>
               </span>
-              {action === 'Edit' && <Pencil className="size-3.5 text-(--text-secondary)" />}
+              {action === 'Edit' ? <Pencil className="size-3.5 shrink-0 text-(--text-secondary)" /> : (
+                <span className="flex items-center gap-1 text-xs font-medium text-(--accent)">Use <ArrowUpRight size={14} /></span>
+              )}
             </button>
             <button
               type="button"

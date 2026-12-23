@@ -165,8 +165,8 @@ export function TopicTree({ messageCounts, topicNames, selectedTopic, onSelectTo
 
   return (
     <>
-      <header className="flex items-center gap-2 px-4 py-3">
-        <h2 className="text-sm font-semibold">Topic tree</h2>
+      <header className="nx-panel-heading">
+        <h2>Topic tree</h2>
         <span className="nx-count">{total}</span>
         <button
           className="nx-icon -mr-1.5 ml-auto"

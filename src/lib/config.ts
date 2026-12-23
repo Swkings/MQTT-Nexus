@@ -106,7 +106,7 @@ function parseBroker(value: Record<string, unknown>, legacyFavorites: string[], 
     path: path.startsWith('/') ? path : '/' + path,
     clientId: optional(value.clientId) || createClientId(),
     username: optional(username), password: optional(password),
-    subscriptions: topicList(value.subscriptions === undefined ? (legacy ? ['#'] : []) : value.subscriptions, recover),
+    subscriptions: topicList(value.subscriptions === undefined ? [] : value.subscriptions, recover),
     favoriteTopics: topicList(value.favoriteTopics === undefined ? legacyFavorites : value.favoriteTopics, recover),
   };
 }

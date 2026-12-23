@@ -8,13 +8,14 @@ import {
   type BrokerDraft, type LibraryItem, type LibraryKind, type Protocol,
 } from '../lib/brokerForm';
 import { FormDialog } from './FormDialog';
-import { fieldClass, labelClass, LibraryList, PasswordField } from './LibraryFields';
+import { fieldClass, labelClass, LibraryList, PasswordField, TopicFilters } from './LibraryFields';
 
 interface BrokerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (broker: BrokerConfig | Omit<BrokerConfig, 'id'>) => void;
   initialData?: BrokerConfig | null;
+  openTemplates?: boolean;
   savedHosts: SavedHost[];
   onSaveHost: (host: SavedHost) => void;
   onDeleteHost: (id: string) => void;
@@ -34,7 +35,8 @@ function BrokerEditor(props: BrokerModalProps) {
   const { onClose, onSave, initialData, savedHosts, savedCredentials, savedTopicTemplates } = props;
   const [draft, setDraft] = useState(() => brokerDraft(initialData, !!desktop));
   const [error, setError] = useState('');
-  const [picker, setPicker] = useState<LibraryKind | null>(null);
+  const [picker, setPicker] = useState<LibraryKind | null>(props.openTemplates ? 'topics' : null);
+  const [appliedTemplate, setAppliedTemplate] = useState('');
   const isWebSocket = draft.protocol.startsWith('ws');
 
   const library = {
@@ -50,7 +52,11 @@ function BrokerEditor(props: BrokerModalProps) {
 
   function applyItem(item: LibraryItem) {
     if ('host' in item) update({ host: item.host });
-    else if ('topics' in item) update({ topics: formatFilters(item.topics) });
+    else if ('topics' in item) {
+      update({ topics: formatFilters(item.topics) });
+      setAppliedTemplate(item.alias);
+      requestAnimationFrame(() => document.getElementById('broker-topics')?.focus());
+    }
     else update({ username: item.username ?? '', password: item.password ?? '' });
     setPicker(null);
   }
@@ -81,19 +87,20 @@ function BrokerEditor(props: BrokerModalProps) {
         type="button"
         onClick={() => setPicker(kind)}
         aria-haspopup="dialog"
+        aria-label={kind === 'topics' ? 'Topic templates' : undefined}
         className="-my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-(--accent) hover:bg-(--accent-soft)"
       >
         <Library className="size-3.5" />
-        {label} ({items.length})
+        {label} <span className="nx-count">{items.length}</span>
       </button>
     );
   }
 
   return (
     <>
-      <FormDialog title={initialData ? 'Edit Broker Connection' : 'Add Broker Connection'} icon={Server} onClose={onClose}>
+      <FormDialog title={initialData ? 'Edit broker connection' : 'Add broker connection'} icon={Server} onClose={onClose}>
         <form className="flex min-h-0 flex-col" onSubmit={save} autoComplete="off" noValidate>
-          <div className="min-h-0 space-y-4 overflow-y-auto p-4 sm:p-5">
+          <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:px-5">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className={labelClass}>
                 Connection name
@@ -203,22 +210,15 @@ function BrokerEditor(props: BrokerModalProps) {
               </div>
             </section>
 
-            <section className="border-t border-(--border-primary) pt-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor="broker-topics" className="text-[13px] font-semibold">Default topic subscriptions</label>
-                {libraryButton('topics')}
-              </div>
-              <textarea
+            <section className="border-t pt-4">
+              <TopicFilters
                 id="broker-topics"
-                name="topics"
-                className="nx-input mt-2 block min-h-16 w-full font-mono"
-                rows={3}
+                label="Default topic subscriptions"
+                action={libraryButton('topics')}
+                template={appliedTemplate}
                 value={draft.topics}
-                onChange={event => update({ topics: event.target.value })}
-                spellCheck={false}
-                placeholder={'#\nfactory/+/status'}
+                onChange={topics => { update({ topics }); setAppliedTemplate(''); }}
               />
-              <p className="mt-1.5 text-xs text-(--text-secondary)">Separate filters with new lines or commas. Use <code>\,</code> for a literal comma.</p>
             </section>
           </div>
 
@@ -271,6 +271,11 @@ function LibraryPicker({ kind, draft, items, onSelect, onSave, onDelete, onClose
   return (
     <FormDialog title={title} icon={Library} onClose={onClose} className="max-w-md">
       <div className="min-h-0 overflow-y-auto">
+        {kind === 'topics' && (
+          <p className="px-4 pt-4 text-xs leading-5 text-(--text-secondary)">
+            Choose a template to replace the filters in this connection. Review them before saving.
+          </p>
+        )}
         <div className="max-h-[40dvh] overflow-y-auto px-3 py-1">
           <LibraryList items={items} onSelect={onSelect} onDelete={onDelete} action="Use" />
         </div>

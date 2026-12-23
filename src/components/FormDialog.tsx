@@ -36,13 +36,15 @@ export function FormDialog({ title, icon: Icon, onClose, className, children }: 
         if (backdropPress.current && event.target === event.currentTarget) onClose();
       }}
       className={cn(
-        'm-auto w-[calc(100%-1.5rem)] max-w-xl overflow-hidden rounded-lg border border-(--border-primary) p-0 text-(--text-primary) shadow-lg backdrop:bg-slate-950/50',
+        'm-auto w-[calc(100%-1.5rem)] max-w-xl overflow-hidden rounded-xl border border-(--border-strong) p-0 text-(--text-primary) shadow-2xl backdrop:bg-slate-950/55',
         className,
       )}
     >
       <div className="flex max-h-[calc(100dvh-2.5rem)] min-h-0 flex-col">
-        <header className="flex shrink-0 items-center gap-2.5 border-b border-(--border-primary) px-4 py-3 sm:px-5">
-          <Icon className="size-[18px] shrink-0 text-(--accent)" />
+        <header className="flex shrink-0 items-center gap-2.5 border-b bg-(--bg-secondary) px-4 py-3 sm:px-5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--accent-soft) text-(--accent)">
+            <Icon size={17} aria-hidden="true" />
+          </span>
           <h2 id={heading} className="min-w-0 flex-1 text-[15px] font-semibold">{title}</h2>
           <button type="button" onClick={onClose} className="nx-icon -mr-1.5" aria-label="Close" title="Close">
             <X className="size-4" />

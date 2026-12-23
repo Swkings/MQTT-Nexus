@@ -1,17 +1,19 @@
 import { useState } from 'react';
-import { Activity, ArrowRight, ChevronDown, Plus, Server } from 'lucide-react';
+import { Activity, ArrowRight, ChevronDown, Pencil, Plus, Server } from 'lucide-react';
 import { brokerUrl } from '../lib/config';
+import { subscriptionPlan } from '../lib/topics';
 import type { BrokerConfig } from '../types';
 
 interface WelcomeProps {
   brokers: BrokerConfig[];
   onSelect: (broker: BrokerConfig) => void;
   onAdd: () => void;
+  onEdit: (broker: BrokerConfig) => void;
 }
 
 function ConnectionGraphic() {
   return (
-    <div className="relative mb-4 grid h-32 w-full place-items-center" aria-hidden="true">
+    <div className="relative mb-3 grid h-28 w-full place-items-center" aria-hidden="true">
       <div className="nx-signal absolute -inset-y-10 inset-x-0" />
       <svg viewBox="0 0 360 120" fill="none" className="absolute h-full max-w-full text-(--border-strong)">
         {[1, -1].map(direction => (
@@ -35,26 +37,31 @@ function ConnectionGraphic() {
   );
 }
 
-export function Welcome({ brokers, onSelect, onAdd }: WelcomeProps) {
+export function Welcome({ brokers, onSelect, onAdd, onEdit }: WelcomeProps) {
   const [selected, setSelected] = useState('');
   const broker = brokers.find(item => item.id === selected) ?? brokers[0];
+  const { automatic, manual, invalid } = subscriptionPlan(broker?.subscriptions);
   return (
     <div className="flex h-full overflow-y-auto px-5 py-8">
-      <div className="m-auto w-full max-w-[450px] pb-[5vh] text-center">
+      <div className="m-auto w-full min-w-0 max-w-[428px] pb-[4vh] text-center">
         <ConnectionGraphic />
         <h1 className="text-[24px] font-semibold tracking-[-0.03em]">
           {broker ? 'Connect to a broker' : 'Add your first broker'}
         </h1>
-        <p className="mt-2 text-sm leading-6 text-(--text-secondary)">
-          {broker ? 'Choose a connection to explore topics and publish messages.' : 'Save a connection to start sending and receiving messages.'}
-        </p>
-        {broker && (
-          <div className="mx-auto mt-6 flex max-w-[386px] flex-wrap items-stretch justify-center gap-2">
-            <label className="relative flex min-w-[190px] flex-1 items-center gap-2.5 rounded-lg border border-(--border-strong) bg-(--bg-secondary) px-3 py-2 text-left focus-within:ring-2 focus-within:ring-(--accent)">
-              <Server size={17} className="shrink-0 text-(--text-secondary)" />
+        {broker ? (
+          <div className="mt-5 rounded-xl border bg-(--bg-secondary) p-4 text-left shadow-sm sm:p-5">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-medium text-(--text-secondary)">Saved broker</span>
+              <button type="button" className="nx-icon -mr-1 h-7 w-auto gap-1.5 px-1.5 text-xs"
+                onClick={() => onEdit(broker)} title="Edit selected broker">
+                <Pencil size={13} /> Edit
+              </button>
+            </div>
+            <label className="relative flex min-w-0 items-center gap-3 rounded-lg border border-(--border-strong) bg-(--input) px-3 py-2.5 hover:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)">
+              <Server size={17} className="shrink-0 text-(--accent)" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-semibold">{broker.name}</span>
-                <span className="block truncate font-mono text-[11px] text-(--text-secondary)">{broker.host}:{broker.port}</span>
+                <span className="mt-0.5 block truncate font-mono text-xs text-(--text-secondary)">{brokerUrl(broker)}</span>
               </span>
               <ChevronDown size={15} className="shrink-0 text-(--text-secondary)" />
               <select
@@ -67,14 +74,30 @@ export function Welcome({ brokers, onSelect, onAdd }: WelcomeProps) {
                 {brokers.map(item => <option key={item.id} value={item.id}>{item.name} · {item.host}:{item.port}</option>)}
               </select>
             </label>
-            <button className="nx-primary h-auto min-h-11 px-5 max-[358px]:w-full" onClick={() => onSelect(broker)}>
-              Connect <ArrowRight size={16} />
-            </button>
+            <div className="my-4 text-xs leading-5 text-(--text-secondary)" aria-live="polite">
+              <p>
+                {automatic.length
+                  ? `${automatic.length} automatic subscription${automatic.length === 1 ? '' : 's'}`
+                  : 'No automatic subscriptions'}
+              </p>
+              {!!automatic.length && (
+                <p className="truncate font-mono text-(--text-primary)" title={automatic.join('\n')}>{automatic.join(' · ')}</p>
+              )}
+              {!!manual.length && (
+                <p className="text-(--warning)">Enable <code>{manual.join(', ')}</code> manually after connecting.</p>
+              )}
+              {!!invalid.length && <p className="text-(--danger)">Edit this broker to fix invalid filters.</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="nx-button h-10 grow" onClick={onAdd}><Plus size={16} /> Add broker</button>
+              <button className="nx-primary h-10 grow-[2]" onClick={() => onSelect(broker)}>
+                Connect <ArrowRight size={16} />
+              </button>
+            </div>
           </div>
+        ) : (
+          <button className="nx-primary mt-6" onClick={onAdd}><Plus size={16} /> Add broker</button>
         )}
-        <button className={broker ? 'nx-icon mt-4 w-auto px-3' : 'nx-primary mt-6'} onClick={onAdd}>
-          <Plus size={16} /> Add broker
-        </button>
       </div>
     </div>
   );

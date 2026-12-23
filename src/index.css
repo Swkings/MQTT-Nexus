@@ -3,12 +3,13 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --bg-primary: #101419;
-    --bg-secondary: #161b21;
-    --bg-tertiary: #202730;
-    --input: #10151b;
-    --border-primary: #29313b;
-    --border-strong: #37414d;
+    --sidebar-width: clamp(272px, 21vw, 320px);
+    --bg-primary: #0e131b;
+    --bg-secondary: #151c26;
+    --bg-tertiary: #202b38;
+    --input: #101720;
+    --border-primary: #283342;
+    --border-strong: #3d4c5f;
     --text-primary: #eef2f6;
     --text-secondary: #a1adbb;
     --text-tertiary: #8593a3;
@@ -25,14 +26,14 @@
   .theme-light {
     color-scheme: light;
     --bg-primary: #fff;
-    --bg-secondary: #f7f9fb;
-    --bg-tertiary: #ebeff3;
+    --bg-secondary: #f6f8fb;
+    --bg-tertiary: #e9eef4;
     --input: #fff;
     --border-primary: #dde3e8;
     --border-strong: #c9d1da;
     --text-primary: #172331;
     --text-secondary: #526274;
-    --text-tertiary: #627284;
+    --text-tertiary: #596b7f;
     --accent: #08766e;
     --accent-soft: #d9f4ee;
     --action: #08776f;
@@ -67,7 +68,7 @@
     scrollbar-color: var(--border-strong) transparent;
   }
 
-  button:enabled, select:enabled, summary { cursor: pointer; }
+  button:enabled, select:enabled, summary { cursor: pointer; touch-action: manipulation; }
   button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
@@ -110,6 +111,7 @@
   }
 
   .nx-input {
+    min-width: 0;
     border: 1px solid var(--border-strong);
     background: var(--input);
     color: var(--text-primary);
@@ -117,8 +119,12 @@
     padding: 8px 12px;
     font-size: 13px;
     line-height: 1.4;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
   }
   .nx-input::placeholder { color: var(--text-tertiary); }
+  .nx-input:enabled:hover:not(:focus) {
+    border-color: color-mix(in srgb, var(--border-strong) 55%, var(--text-secondary));
+  }
   .nx-input:focus {
     outline: none;
     border-color: var(--accent);
@@ -130,8 +136,8 @@
   @media (hover: hover) and (pointer: fine) {
     :is(.nx-icon, .nx-button):enabled:hover { background: var(--bg-tertiary); color: var(--text-primary); }
     .nx-primary:enabled:hover { background: color-mix(in srgb, var(--action) 90%, var(--text-primary)); }
-    .row-actions { opacity: 0; }
-    .group:hover .row-actions, .group:focus-within .row-actions { opacity: 1; }
+    .row-actions { opacity: 0; pointer-events: none; }
+    .group:hover .row-actions, .group:focus-within .row-actions { opacity: 1; pointer-events: auto; }
   }
 
   .nx-count {
@@ -144,12 +150,23 @@
     font-weight: 500;
   }
 
+  .nx-panel-heading {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 8px;
+    height: 52px;
+    padding-inline: 16px 12px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
   .nx-side {
     flex: none;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    width: clamp(254px, 21vw, 316px);
+    width: var(--sidebar-width);
     background: var(--bg-secondary);
     border-right: 1px solid var(--border-primary);
   }
@@ -163,6 +180,34 @@
     box-shadow: 12px 0 30px #0002;
   }
   .nx-side[hidden] { display: none; }
+  .nx-resize-subscriptions {
+    position: absolute;
+    inset: -7px 0 auto;
+    height: 14px;
+    display: grid;
+    place-items: center;
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+    outline-offset: -2px;
+  }
+  .nx-resize-subscriptions::after {
+    content: '';
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+  }
+  .nx-resize-subscriptions:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
+
+  /* In short panels scroll the controls together, keeping only one scrollbar. */
+  #subscription-controls { container: subscriptions / size; }
+  @container subscriptions (min-height: 190px) {
+    #subscription-controls > ul {
+      min-height: 0;
+      overflow-y: auto;
+    }
+  }
   .nx-nav {
     display: flex;
     align-items: center;
@@ -176,14 +221,22 @@
     border-bottom: 2px solid transparent;
     padding-top: 2px;
   }
-  .nx-nav[aria-pressed='true'] { color: var(--accent); border-color: currentColor; }
-  .nx-nav:hover { color: var(--text-primary); }
+  .nx-nav[aria-pressed='true'] {
+    color: var(--accent);
+    border-color: currentColor;
+    background: linear-gradient(transparent 5%, color-mix(in srgb, var(--accent-soft) 58%, transparent));
+  }
+  .nx-nav[aria-pressed='false']:hover { color: var(--text-primary); background: var(--bg-tertiary); }
   .nx-signal {
     background-image: radial-gradient(circle, var(--border-strong) .9px, transparent 1px);
     background-size: 14px 14px;
     mask-image: radial-gradient(ellipse, #000 10%, transparent 68%);
   }
-  dialog[open] { background-color: var(--input); }
+  dialog[open] { background-color: var(--bg-primary); }
+  dialog[open] footer { background: var(--bg-secondary); }
+  @media (max-width: 479px) {
+    .nx-nav { padding-inline: 8px; min-width: 34px; }
+  }
 
   .scrollbar-hide { scrollbar-width: none; }
   .scrollbar-hide::-webkit-scrollbar { display: none; }
