@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="220" viewBox="0 0 1440 220" role="img" aria-labelledby="name">
+  <title id="name">MQTT Nexus</title>
+  <defs>
+    <linearGradient id="surface">
+      <stop stop-color="#103344"/>
+      <stop offset=".34" stop-color="#0f1826"/>
+      <stop offset=".66" stop-color="#0f1524"/>
+      <stop offset="1" stop-color="#29234c"/>
+    </linearGradient>
+    <linearGradient id="icon" x2="1" y2="1">
+      <stop stop-color="#06b6d4"/>
+      <stop offset="1" stop-color="#9333ea"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse" x="12" y="2">
+      <circle r="1.3" cx="12" cy="12" fill="#baefff" opacity=".16"/>
+    </pattern>
+    <g id="routes" stroke="currentColor" stroke-width="2.5" fill="none">
+      <path d="M0 38h176c48 0 48 72 96 72h64M0 182h176c48 0 48-72 96-72M0 110h272" opacity=".46"/>
+      <path d="M0 74h128c30 0 35 36 65 36M0 146h93c30 0 35 36 65 36" opacity=".19"/>
+      <circle cx="96" cy="38" r="5" fill="currentColor"/>
+      <circle cx="168" cy="110" r="5" fill="currentColor"/>
+      <circle cx="48" cy="182" r="5" fill="currentColor"/>
+      <circle cx="336" cy="110" r="14" fill="currentColor" stroke="none" opacity=".15"/>
+      <circle cx="336" cy="110" r="5" fill="currentColor"/>
+    </g>
+  </defs>
+  <rect width="1440" height="220" rx="24" fill="url(#surface)"/>
+  <rect width="1440" height="220" rx="24" fill="url(#grid)"/>
+  <use href="#routes" color="#4ce4df"/>
+  <use href="#routes" color="#b59bff" transform="translate(1440) scale(-1 1)"/>
+  <rect x="392" y="54" width="112" height="112" rx="21" fill="url(#icon)"/>
+  <path d="M413 110h9l7-5 8-29h1l20 68h1l8-29 7-5h9" fill="none" stroke="white"
+        stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="790" y="138" fill="#f6f9ff" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif"
+        font-size="84" font-weight="700" letter-spacing="-3">MQTT Nexus</text>
+</svg>
