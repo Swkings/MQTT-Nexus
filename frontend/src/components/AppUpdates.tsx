@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleAlert, CircleCheck, Download, LoaderCircle, MonitorDown } from 'lucide-react';
+import { ArrowDown, CircleAlert, CircleCheck, Download, LoaderCircle, MonitorDown } from 'lucide-react';
 import type { Notify } from '../hooks/useConfig';
-import { createUpdateSession, type UpdateView } from '../lib/appUpdates';
+import { createUpdateSession, formatDownloadSize, type UpdateView } from '../lib/appUpdates';
 import { desktop, type UpdateProgress } from '../lib/desktop';
 import { FormDialog } from './FormDialog';
 
@@ -29,12 +29,7 @@ function heading(view: UpdateView) {
   }
 }
 
-function downloadSize(bytes: number) {
-  const mib = 1024 * 1024;
-  return bytes >= mib ? `${(bytes / mib).toFixed(1)} MiB` : `${bytes.toLocaleString('en-US')} bytes`;
-}
-
-function DownloadProgress({ received, total }: UpdateProgress) {
+function DownloadProgress({ received, total, speed }: UpdateProgress & { speed?: string }) {
   return (
     <div className="space-y-2">
       <progress
@@ -43,11 +38,18 @@ function DownloadProgress({ received, total }: UpdateProgress) {
         value={total > 0 ? received : undefined}
         max={total > 0 ? total : undefined}
       />
-      <div className="flex justify-between gap-2 text-xs tabular-nums text-(--text-secondary)">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-(--text-secondary)">
         <span>
-          {received.toLocaleString('en-US')}
-          {total > 0 && ` of ${total.toLocaleString('en-US')}`} bytes
+          {formatDownloadSize(received)}
+          {total > 0 && ` / ${formatDownloadSize(total)}`}
         </span>
+        {speed && (
+          <span className="inline-flex items-center gap-1 font-medium text-(--accent)" title="Download speed">
+            <ArrowDown size={13} aria-hidden="true" />
+            <span className="sr-only">Download speed </span>
+            {speed}
+          </span>
+        )}
         {total > 0 && <span>{Math.floor(received * 100 / total)}%</span>}
       </div>
     </div>
@@ -111,9 +113,11 @@ export function AppUpdates({ notify }: { notify: Notify }) {
 
   if (!session) return null;
 
-  const progress = view?.step === 'install' && view.progress;
-  const label = progress && progress.phase === 'downloading' && progress.total > 0
-    ? `Downloading update… ${Math.floor(progress.received * 100 / progress.total)}%`
+  const progress = view?.step === 'install' ? view.progress : undefined;
+  const speed = view?.step === 'install' && progress?.phase === 'downloading'
+    ? `${formatDownloadSize(view.bytesPerSecond)}/s` : undefined;
+  const label = speed && progress && progress.total > 0
+    ? `Downloading update… ${Math.floor(progress.received * 100 / progress.total)}% · ${speed}`
     : view ? heading(view) : 'Check for updates';
 
   return (
@@ -150,7 +154,7 @@ export function AppUpdates({ notify }: { notify: Notify }) {
                 {update.status === 'available' && !!update.size && (
                   <>
                     <dt>Download size</dt>
-                    <dd className="text-right tabular-nums">{downloadSize(update.size)}</dd>
+                    <dd className="text-right tabular-nums">{formatDownloadSize(update.size)}</dd>
                   </>
                 )}
               </dl>
@@ -158,7 +162,7 @@ export function AppUpdates({ notify }: { notify: Notify }) {
             {(view.step === 'install' || (view.step === 'result' && update?.status === 'available')) && (
               <p className="text-(--text-secondary)">Keep MQTT Nexus open while it downloads and installs the update. You can keep working.</p>
             )}
-            {view.step === 'install' && view.progress && <DownloadProgress {...view.progress} />}
+            {progress && <DownloadProgress {...progress} speed={speed} />}
             {view.step === 'failed' && <p role="alert" className="wrap-anywhere text-(--danger)">{view.error}</p>}
             {view.step === 'result' && detail && <p className="wrap-anywhere text-(--text-secondary)">{detail}</p>}
           </div>

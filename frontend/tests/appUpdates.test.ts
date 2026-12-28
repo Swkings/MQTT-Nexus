@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createUpdateSession, type UpdateView } from '../src/lib/appUpdates';
+import { createUpdateSession, formatDownloadSize, type UpdateView } from '../src/lib/appUpdates';
 import type { Update, UpdateProgress } from '../src/lib/desktop';
 
 const offer: Update = { status: 'available', current: '1.0.0', version: '1.1.0', size: 100 };
+const megabyte = 1024 * 1024;
+
+test('download sizes use M and G for progress, totals and speeds, including small transfers', () => {
+  assert.equal(formatDownloadSize(0), '0.00 M');
+  assert.equal(formatDownloadSize(512), '<0.01 M');
+  assert.equal(formatDownloadSize(megabyte / 2), '0.50 M');
+  assert.equal(formatDownloadSize(2144424), '2.05 M');
+  assert.equal(formatDownloadSize(5987819), '5.71 M');
+  assert.equal(formatDownloadSize(1024 * megabyte), '1.00 G');
+  assert.equal(formatDownloadSize(1536 * megabyte), '1.50 G');
+});
 
 function setup(service: Parameters<typeof createUpdateSession>[0]) {
   const states: { view: UpdateView | null; visible: boolean }[] = [];
@@ -87,7 +98,9 @@ test('a confirmed install continues in the background and reopening shows the sa
   const pending = session.confirm();
   assert.equal(session.current()?.visible, false);
   session.open();
-  assert.deepEqual(session.current(), { visible: true, view: { step: 'install', update: offer, progress } });
+  assert.deepEqual(session.current(), {
+    visible: true, view: { step: 'install', update: offer, progress, bytesPerSecond: 0 },
+  });
   await session.confirm();
   session.close();
   await session.checkInBackground();
@@ -98,6 +111,53 @@ test('a confirmed install continues in the background and reopening shows the sa
   await session.open();
   assert.equal(session.current()?.view?.update?.status, 'installed');
   assert.deepEqual(calls, ['check', offer.version]);
+});
+
+test('download speed tracks recent throughput while hidden, drops to zero on stalls and stops after download', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  function sample(elapsed = 500) {
+    now += elapsed;
+    t.mock.timers.tick(500);
+  }
+  let emit!: (progress: UpdateProgress) => void;
+  let finish!: () => void;
+  const session = setup({
+    checkForUpdates: async () => offer,
+    installUpdate: (_, onProgress) => new Promise<void>(resolve => {
+      emit = onProgress;
+      finish = resolve;
+    }),
+  });
+  function speed() {
+    const view = session.current()?.view;
+    assert.ok(view?.step === 'install');
+    return view.bytesPerSecond;
+  }
+  await session.open();
+  const pending = session.confirm();
+  const progress: UpdateProgress = { phase: 'downloading', received: megabyte, total: 4 * megabyte };
+  emit(progress);
+  sample();
+  assert.equal(session.current()?.visible, false);
+  session.open();
+  assert.equal(speed(), 2 * megabyte);
+  emit({ ...progress, received: 2 * megabyte });
+  sample(1000);
+  assert.equal(speed(), megabyte);
+  sample();
+  assert.equal(speed(), 0);
+  emit({ ...progress, received: 3 * megabyte });
+  sample();
+  assert.equal(speed(), 2 * megabyte);
+  emit({ ...progress, phase: 'verifying', received: progress.total });
+  const state = session.current();
+  sample();
+  assert.equal(session.current(), state);
+  finish();
+  await pending;
+  assert.equal(session.current()?.view?.update?.status, 'installed');
 });
 
 test('a failed background install keeps its verified offer until the user retries', async () => {
