@@ -119,7 +119,9 @@ The app also recognizes profiles named `MQTT Nexus` or `MQTT-Nexus`. To move set
 
 ## In-app updates
 
-In a packaged or locally installed desktop build, choose **Check for updates** at the bottom of the Brokers sidebar. Review the latest stable GitHub release and choose **Download and install**. You can hide the progress dialog during the download. After installation, quit the app completely and reopen it.
+Packaged and locally installed desktop builds check for stable GitHub releases at startup and every six hours when no update is pending. A dot on the monitor icon at the bottom of the **Brokers** sidebar indicates an available update. Click the icon (**Check for updates**) to review the version and download size or to check manually.
+
+Choose **Update in background** to start the download and close the dialog. You can keep working during download, verification and installation. Click the same icon to check progress or retry a failed update. Quitting cancels an unfinished download. Once installation succeeds, quit and reopen MQTT Nexus to use the new version.
 
 The updater checks the download size and SHA-256 digest supplied by GitHub. Linux local and standalone installations use the compressed `.gz` executable. System packages require the matching DEB or RPM and system authorization. AppImage installations use the matching AppImage. Windows uses the portable `.exe` and macOS uses the signed app in the ZIP. Check `~/.mqtt-nexus/main.log` for desktop errors.
 

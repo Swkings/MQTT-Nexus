@@ -317,6 +317,8 @@
     await waitFor('dialog [aria-label="Library categories"]');
     await click('dialog [aria-label="Close"]');
     await checkBrokerTopics();
+    await waitFor('#brokers [aria-label="Check for updates"][aria-expanded="false"] .lucide-monitor-down');
+    if (get('dialog[open]')) throw new Error('Background update check opened a dialog');
     await click('[aria-label="Check for updates"]');
     await waitFor('dialog', 'Updates unavailable');
     await click('dialog [aria-label="Close"]');

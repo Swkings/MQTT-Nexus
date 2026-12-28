@@ -20,7 +20,7 @@
 
 更新前请退出应用。`task install:app` 和 `task update:app` 都是 `task install` 的别名。
 
-更新到已发布的稳定版时，点击侧栏底部的 **Check for updates**，选择 **Download and install**。安装完成后退出并重新打开应用。
+桌面版会在后台检查稳定版。点击侧栏底部的 **Check for updates**，确认版本后选择 **Update in background**。更新期间可继续使用应用，点击同一图标查看进度。收到安装成功提示后退出并重新打开应用。
 
 `task build:app:linux` 和 `task build:app:mac` 在对应系统上运行。`task build:app:win` 优先使用 PATH 中的 `makensis`。Debian/Ubuntu 缺少 NSIS 时，脚本会通过 APT 下载并解压到临时目录。更多细节见 [Windows 安装指南](WINDOWS_INSTALL.md)。
 

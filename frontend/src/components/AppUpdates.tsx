@@ -1,16 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, LoaderCircle, MonitorDown, RefreshCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, Download, LoaderCircle, MonitorDown } from 'lucide-react';
 import type { Notify } from '../hooks/useConfig';
-import { desktop, type Update, type UpdateProgress } from '../lib/desktop';
+import { createUpdateSession, type UpdateView } from '../lib/appUpdates';
+import { desktop, type UpdateProgress } from '../lib/desktop';
 import { FormDialog } from './FormDialog';
 
-type View =
-  | { step: 'checking'; update?: never }
-  | { step: 'result'; update: Update }
-  | { step: 'install'; update: Update; progress?: UpdateProgress }
-  | { step: 'failed'; update?: Update; error: string };
-
+const checkInterval = 6 * 60 * 60 * 1000;
 const restart = 'Quit MQTT Nexus completely, then open it again to use the new version.';
 const titles = {
   current: 'MQTT Nexus is up to date',
@@ -24,7 +20,7 @@ const phases = {
   installing: 'Installing update…',
 };
 
-function heading(view: View) {
+function heading(view: UpdateView) {
   switch (view.step) {
     case 'checking': return 'Checking for updates…';
     case 'result': return titles[view.update.status];
@@ -58,71 +54,84 @@ function DownloadProgress({ received, total }: UpdateProgress) {
   );
 }
 
+function UpdateIcon({ view }: { view: UpdateView | null }) {
+  if (view?.step === 'failed') return <CircleAlert size={16} className="text-(--danger)" />;
+  if (view?.update?.status === 'installed') return <CircleCheck size={16} className="text-(--success)" />;
+  if (view?.step === 'checking' || view?.step === 'install') {
+    const progress = view.step === 'install' && view.progress;
+    if (progress && progress.phase === 'downloading' && progress.total > 0) {
+      return (
+        <svg viewBox="0 0 24 24" className="size-5 -rotate-90 fill-none stroke-current stroke-[2.5] text-(--accent)">
+          <circle cx="12" cy="12" r="9" opacity=".2" />
+          <circle cx="12" cy="12" r="9" pathLength="1" strokeDasharray="1"
+            strokeDashoffset={1 - progress.received / progress.total} strokeLinecap="round" />
+        </svg>
+      );
+    }
+    return <LoaderCircle size={16} className="text-(--accent) motion-safe:animate-spin" />;
+  }
+  return (
+    <>
+      <MonitorDown size={16} />
+      {view?.update?.status === 'available' && (
+        <span className="absolute top-1 right-1 size-2 rounded-full bg-(--accent) ring-2 ring-(--bg-secondary)" />
+      )}
+    </>
+  );
+}
+
 export function AppUpdates({ notify }: { notify: Notify }) {
-  const [view, setView] = useState<View | null>(null);
-  const [hidden, setHidden] = useState(false);
-  const running = useRef(false);
+  const [view, setView] = useState<UpdateView | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [session] = useState(() => desktop && createUpdateSession(desktop, (next, show) => {
+    setView(next);
+    setVisible(show);
+  }));
   const busy = view?.step === 'checking' || view?.step === 'install';
   const update = view?.update;
   const detail = update?.status === 'installed' ? restart : update?.message;
 
   useEffect(() => {
-    if (!hidden) return;
+    if (!session) return;
+    const startup = window.setTimeout(session.checkInBackground, 0);
+    const interval = window.setInterval(session.checkInBackground, checkInterval);
+    return () => {
+      window.clearTimeout(startup);
+      window.clearInterval(interval);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (visible) return;
     if (view?.step === 'failed') notify({ type: 'error', message: view.error });
     if (view?.step === 'result' && view.update.status === 'installed') {
       notify({ type: 'success', message: `Update installed. ${restart}` });
     }
-  }, [hidden, view, notify]);
+  }, [visible, view, notify]);
 
-  if (!desktop) return null;
+  if (!session) return null;
 
-  async function run(offer?: Update) {
-    if (!desktop || running.current) return;
-    running.current = true;
-    try {
-      if (offer?.version) {
-        setView({ step: 'install', update: offer });
-        await desktop.installUpdate(offer.version, progress => setView({ step: 'install', update: offer, progress }));
-        setView({ step: 'result', update: { ...offer, status: 'installed' } });
-      } else {
-        setView({ step: 'checking' });
-        const result = await desktop.checkForUpdates();
-        if (result.status === 'available' && !result.version) throw new Error('Missing update version.');
-        setView({ step: 'result', update: result });
-      }
-    } catch (error) {
-      setView({ step: 'failed', update: offer, error: error instanceof Error ? error.message : String(error) });
-    } finally {
-      running.current = false;
-    }
-  }
-
-  // Closing a busy dialog hides it. Reopening joins the same operation and
-  // retains its progress or final result, even when the task finished hidden.
-  function open() {
-    setHidden(false);
-    if (!view) void run();
-  }
-
-  function close() {
-    if (busy) setHidden(true);
-    else setView(null);
-  }
+  const progress = view?.step === 'install' && view.progress;
+  const label = progress && progress.phase === 'downloading' && progress.total > 0
+    ? `Downloading update… ${Math.floor(progress.received * 100 / progress.total)}%`
+    : view ? heading(view) : 'Check for updates';
 
   return (
     <>
       <button
         type="button"
-        className="nx-icon"
-        title={view ? heading(view) : 'Check for updates'}
+        className="nx-icon relative"
+        title={label}
         aria-label="Check for updates"
+        aria-description={view ? label : undefined}
         aria-haspopup="dialog"
-        onClick={open}
+        aria-expanded={visible}
+        onClick={session.open}
       >
-        <RefreshCw size={15} className={busy ? 'motion-safe:animate-spin' : ''} />
+        <UpdateIcon view={view} />
       </button>
-      {view && !hidden && createPortal(
-        <FormDialog title="Software update" icon={MonitorDown} onClose={close} className="max-w-md">
+      {view && visible && createPortal(
+        <FormDialog title="Software update" icon={MonitorDown} onClose={session.close} className="max-w-md">
           <div className="min-h-0 space-y-3 overflow-y-auto p-5 text-[13px] leading-5">
             <p role="status" className="flex items-center gap-2 font-semibold">
               {busy && <LoaderCircle size={15} className="text-(--accent) motion-safe:animate-spin" />}
@@ -146,18 +155,21 @@ export function AppUpdates({ notify }: { notify: Notify }) {
                 )}
               </dl>
             )}
+            {(view.step === 'install' || (view.step === 'result' && update?.status === 'available')) && (
+              <p className="text-(--text-secondary)">Keep MQTT Nexus open while it downloads and installs the update. You can keep working.</p>
+            )}
             {view.step === 'install' && view.progress && <DownloadProgress {...view.progress} />}
             {view.step === 'failed' && <p role="alert" className="wrap-anywhere text-(--danger)">{view.error}</p>}
             {view.step === 'result' && detail && <p className="wrap-anywhere text-(--text-secondary)">{detail}</p>}
           </div>
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
-            <button type="button" className="nx-button" onClick={close}>{busy ? 'Hide' : 'Close'}</button>
+            <button type="button" className="nx-button" onClick={session.close}>{busy ? 'Hide' : 'Close'}</button>
             {view.step === 'failed' && (
-              <button type="button" className="nx-primary" onClick={() => void run(update)}>Retry</button>
+              <button type="button" className="nx-primary" onClick={session.confirm}>Retry</button>
             )}
             {view.step === 'result' && update?.status === 'available' && (
-              <button type="button" className="nx-primary" aria-label="Download and install" onClick={() => void run(update)}>
-                <Download size={15} /> Download and install
+              <button type="button" className="nx-primary" onClick={session.confirm}>
+                <Download size={15} /> Update in background
               </button>
             )}
           </footer>
