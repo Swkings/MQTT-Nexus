@@ -9,6 +9,16 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { activate, desktopEntry, installPaths } from '../install-app.mjs';
 
+test('online installers and their download links use the develop branch', () => {
+  const guide = readFileSync(new URL('../../docs/ONLINE_INSTALL.md', import.meta.url), 'utf8');
+  for (const extension of ['sh', 'ps1', 'bat']) {
+    const name = `install-online.${extension}`;
+    const script = readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+    assert.match(script, /^git clone .*--branch develop https:\/\/github\.com\/Swkings\/MQTT-Nexus\.git mqtt-nexus\b/m, name);
+    assert.ok(guide.includes(`https://raw.githubusercontent.com/Swkings/MQTT-Nexus/develop/scripts/${name}`), name);
+  }
+});
+
 function fixture(t) {
   const base = mkdtempSync(join(tmpdir(), 'mqtt-local-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));

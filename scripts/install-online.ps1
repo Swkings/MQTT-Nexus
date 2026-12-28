@@ -2,7 +2,7 @@ param([switch]$Web, [switch]$SkipBuild)
 
 $ErrorActionPreference = 'Stop'
 if ($Web -and $SkipBuild) { throw 'Specify either -Web or -SkipBuild.' }
-git clone --depth 1 --branch main https://github.com/Swkings/MQTT-Nexus.git mqtt-nexus
+git clone --depth 1 --branch develop https://github.com/Swkings/MQTT-Nexus.git mqtt-nexus
 if ($LASTEXITCODE -ne 0) { throw 'Git clone failed.' }
 
 if ($Web) {

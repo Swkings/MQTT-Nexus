@@ -8,5 +8,5 @@ case "${1:-}" in
 esac
 if (( $# > 1 )); then echo 'Expected at most one option.' >&2; exit 2; fi
 
-git clone --depth 1 --branch main https://github.com/Swkings/MQTT-Nexus.git mqtt-nexus
+git clone --depth 1 --branch develop https://github.com/Swkings/MQTT-Nexus.git mqtt-nexus
 bash mqtt-nexus/scripts/install.sh "$@"

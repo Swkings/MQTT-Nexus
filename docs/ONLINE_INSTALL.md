@@ -1,11 +1,11 @@
 # MQTT Nexus 在线安装
 
-在线脚本从 GitHub 的 `main` 分支克隆源码到当前目录下的 `mqtt-nexus`，再运行该分支自带的安装脚本。请先安装 Git 并准备好[构建环境](INSTALL.md)。如需安装当前开发分支，直接在对应工作区运行本地安装脚本。
+在线脚本从 GitHub 的 `develop` 分支浅克隆最新源码到当前目录下的 `mqtt-nexus`，默认构建桌面版并安装到当前用户的应用目录。请先安装 Git，准备好[构建环境](INSTALL.md)，并关闭正在运行的 MQTT Nexus。
 
 ## Linux 和 macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Swkings/MQTT-Nexus/main/scripts/install-online.sh -o install-online.sh
+curl -fsSL https://raw.githubusercontent.com/Swkings/MQTT-Nexus/develop/scripts/install-online.sh -o install-online.sh
 bash install-online.sh
 ```
 
@@ -14,11 +14,20 @@ bash install-online.sh
 ## Windows PowerShell
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/Swkings/MQTT-Nexus/main/scripts/install-online.ps1 -OutFile install-online.ps1
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/Swkings/MQTT-Nexus/develop/scripts/install-online.ps1 -OutFile install-online.ps1
 .\install-online.ps1
 ```
 
-PowerShell 脚本提供 `-Web` 和 `-SkipBuild` 选项。也可以使用 CMD 运行 `install-online.bat`，参数与 Bash 版本一致。
+PowerShell 脚本提供 `-Web` 和 `-SkipBuild` 选项。
+
+## Windows CMD
+
+```bat
+curl.exe -fsSL https://raw.githubusercontent.com/Swkings/MQTT-Nexus/develop/scripts/install-online.bat -o install-online.bat
+install-online.bat
+```
+
+CMD 脚本提供 `--web` 和 `--skip-build` 选项，与 Bash 版本一致。
 
 ## 已有工作区
 
