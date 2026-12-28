@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock3, ExternalLink, Files, Folder, HardDrive, Info } from 'lucide-react';
+import { Clock3, ExternalLink, Files, Folder, HardDrive } from 'lucide-react';
 import { DEFAULT_SETTINGS } from '../../shared/messageLog';
 import type { Notify } from '../hooks/useConfig';
 import { messageStorage } from '../lib/messageStorage';
@@ -14,12 +14,15 @@ interface StorageSettingsProps {
   notify: Notify;
 }
 
+const rotationHint = 'Start a new file when both thresholds are reached.';
+
 export function StorageSettings({ onClose, notify }: StorageSettingsProps) {
   const [settings, setSettings] = useState<Awaited<ReturnType<typeof messageStorage.settings>>>();
   const [cleanup, setCleanup] = useState(true);
   const [pending, setPending] = useState<'save' | 'folder' | null>(null);
   const [error, setError] = useState('');
   const saving = pending === 'save';
+  const retentionHint = cleanup ? 'Counted from the last write to each file.' : 'Files are kept indefinitely.';
 
   useEffect(() => {
     let active = true;
@@ -90,22 +93,15 @@ export function StorageSettings({ onClose, notify }: StorageSettingsProps) {
                   <CopyButton title="Copy storage path" text={settings.location} className="size-8" />
                 )}
               </div>
-              <p className="mt-1.5 text-xs leading-5 text-(--text-secondary)">
-                {messageStorage.openFolder
-                  ? 'Each topic has its own plain-text JSONL files.'
-                  : 'Your browser stores JSONL files for each topic in its private file system.'}
-              </p>
             </section>
-            <section className="border-t pt-4">
+            <section className="border-t pt-4" title={rotationHint}>
               <h3 id="storage-rotation" className="flex items-center gap-2 font-semibold">
                 <Files size={16} className="text-(--accent)" aria-hidden="true" /> File rotation
               </h3>
-              <p className="mt-1 text-xs leading-5 text-(--text-secondary)">
-                Start a new file when both thresholds are reached.
-              </p>
               <fieldset
                 aria-labelledby="storage-rotation"
-                className="mt-3 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3"
+                aria-description={rotationHint}
+                className="mt-2 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3"
                 disabled={saving}
               >
                 <label className={labelClass}>
@@ -160,13 +156,8 @@ export function StorageSettings({ onClose, notify }: StorageSettingsProps) {
                   </span>
                 </label>
               </h3>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex-auto basis-36">
-                  <label htmlFor="storage-retention" className="font-medium">Retention period</label>
-                  <p id="storage-expiry" className="mt-0.5 text-xs leading-5 text-(--text-secondary)">
-                    {cleanup ? 'Counted from the last write to each file.' : 'Files are kept indefinitely.'}
-                  </p>
-                </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-3" title={retentionHint}>
+                <label htmlFor="storage-retention" className={labelClass}>Retention period</label>
                 <div className="relative w-32">
                   <input
                     id="storage-retention"
@@ -185,13 +176,10 @@ export function StorageSettings({ onClose, notify }: StorageSettingsProps) {
                   <span id="storage-days" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-(--text-secondary)">
                     days
                   </span>
+                  <span id="storage-expiry" className="sr-only">{retentionHint}</span>
                 </div>
               </div>
             </section>
-            <p className="flex items-start gap-2 rounded-lg bg-(--bg-secondary) px-3 py-2 text-xs leading-5 text-(--text-secondary)">
-              <Info size={15} className="mt-0.5 shrink-0 text-(--accent)" aria-hidden="true" />
-              <span><strong>Clear messages</strong> clears the view and keeps saved files.</span>
-            </p>
           </div>
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-5">
             {error && <p role="alert" className="max-h-16 w-full overflow-y-auto text-xs wrap-anywhere text-(--danger)">{error}</p>}
