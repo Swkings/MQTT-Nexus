@@ -18,6 +18,26 @@
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, text);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   }
+  async function checkSavedBrokerPicker() {
+    const trigger = '[role="combobox"][aria-label="Saved broker"]';
+    const options = '[role="listbox"][aria-label="Saved brokers"]';
+    await click(trigger);
+    const list = await waitFor(options);
+    if (getComputedStyle(list).backgroundColor !== getComputedStyle(document.body).backgroundColor) {
+      throw new Error('Saved broker list does not match the active theme');
+    }
+    await waitFor(options + ' [aria-selected="true"]', 'Loopback');
+    await click(options + ' [role="option"]', 'Topic test');
+    const picker = await waitFor(trigger + '[aria-expanded="false"]', 'Topic test');
+    const press = key => picker.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    picker.click();
+    await waitFor(options + ' [aria-selected="true"]', 'Topic test');
+    const loopback = await waitFor(options + ' [aria-selected="false"]', 'Loopback');
+    press('ArrowUp');
+    await waitFor(trigger + '[aria-activedescendant="' + loopback.id + '"]');
+    press('Enter');
+    await waitFor(trigger + '[aria-expanded="false"]', 'Loopback');
+  }
   async function checkStorageSettings() {
     await click('[aria-label="Message storage"]');
     await waitFor('dialog [aria-label="Copy storage path"]');
@@ -330,6 +350,7 @@
     await waitFor('dialog [aria-label="Library categories"]');
     await click('dialog [aria-label="Close"]');
     await checkBrokerTopics();
+    await checkSavedBrokerPicker();
     await waitFor('#brokers [aria-label="Check for updates"][aria-expanded="false"] .lucide-monitor-down');
     if (get('dialog[open]')) throw new Error('Background update check opened a dialog');
     await click('[aria-label="Check for updates"]');
@@ -338,6 +359,7 @@
     const dark = getComputedStyle(document.body).backgroundColor;
     await click('[aria-label="Switch to light mode"]');
     await waitFor('[aria-label="Switch to dark mode"]');
+    await checkSavedBrokerPicker();
     await checkStorageSettings();
     if (dark === getComputedStyle(document.body).backgroundColor) throw new Error('Theme did not change');
     await click('nav [title="History"]');
