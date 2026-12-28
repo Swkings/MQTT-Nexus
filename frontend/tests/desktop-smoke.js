@@ -18,6 +18,19 @@
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, text);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   }
+  async function checkStorageSettings() {
+    await click('[aria-label="Message storage"]');
+    await waitFor('dialog [aria-label="Copy storage path"]');
+    await waitFor('dialog [name="minMessages"]');
+    const cleanup = 'dialog input[role="switch"]';
+    const days = 'dialog [name="retentionDays"]';
+    await input(days + ':enabled', '14');
+    await click(cleanup + ':checked');
+    await waitFor(days + ':disabled');
+    await click(cleanup + ':not(:checked)');
+    if ((await waitFor(days + ':enabled')).value !== '14') throw new Error('Toggling cleanup lost the retention period');
+    await click('dialog [aria-label="Close"]');
+  }
   async function checkWindowHeader() {
     const bar = await waitFor('.nx-titlebar');
     const drag = element => getComputedStyle(element).getPropertyValue('--wails-draggable').trim();
@@ -325,11 +338,8 @@
     const dark = getComputedStyle(document.body).backgroundColor;
     await click('[aria-label="Switch to light mode"]');
     await waitFor('[aria-label="Switch to dark mode"]');
-    await click('[aria-label="Message storage"]');
-    await waitFor('dialog', 'messages');
-    await waitFor('dialog [name="minMessages"]');
+    await checkStorageSettings();
     if (dark === getComputedStyle(document.body).backgroundColor) throw new Error('Theme did not change');
-    await click('dialog [aria-label="Close"]');
     await click('nav [title="History"]');
     await checkEmptyHistory();
     await click('nav [title="Messages"]');
